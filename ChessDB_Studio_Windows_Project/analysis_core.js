@@ -264,8 +264,8 @@
     if (isBook) return { badge: "book", expectedPointsLoss: loss, isBest };
     if (analysis.brilliant) return { badge: "brilliant", expectedPointsLoss: loss, isBest };
     if (analysis.great) return { badge: "great", expectedPointsLoss: loss, isBest };
-    if (analysis.tricky) return { badge: "tricky", expectedPointsLoss: loss, isBest };
     if (analysis.missed) return { badge: "miss", expectedPointsLoss: loss, isBest, missedWin: true };
+    if (analysis.tricky) return { badge: "tricky", expectedPointsLoss: loss, isBest };
 
     // Expected-points limits from Classification V2. Tiny WDL rounding noise is
     // treated as zero; all other boundaries are the public 0.02/0.05/0.10/0.20.
