@@ -33,7 +33,16 @@ const uci = A.uciFromMove({fromR:6,fromC:4,toR:4,toC:4});
 assert.equal(uci, "e2e4");
 
 assert.equal(A.expectedPointsFromWdl({win:500,draw:300,loss:200,scale:1000}), 0.65);
-assert.equal(A.expectedPointsFromWdl({win:0,draw:1000,loss:0,scale:1000}), 0.5);
+assert.equal(A.expectedPointsFromWdl({win:500,draw:300,loss:200,scale:1000}, 0), 0.65);
+assert.equal(A.expectedPointsFromWdl({win:0,draw:1000,loss:0,scale:1000}, 400), 0.5);
+assert.ok(A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 400) >
+  A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 0));
+assert.ok(A.expectedPointsFromWdl({win:500,draw:300,loss:200}, -400) <
+  A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 0));
+assert.ok(Math.abs(
+  A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 400) +
+  A.expectedPointsFromWdl({win:500,draw:300,loss:200}, -400) - 1
+) < 1e-10);
 assert.equal(A.expectedPointsFromWdl(null), null);
 
 const classify = loss => A.classifyMove(
