@@ -3653,7 +3653,15 @@
       appState.practiceHintMove = null;
 
       const isAc = mode === 'academy';
-      if (mode !== previousMode) appState.exploration = null;
+      if (mode !== previousMode) {
+        if (appState.exploration) {
+          const saved = appState.exploration;
+          if (saved.sourceGameId && appState.games.some(game => game.id === saved.sourceGameId)) appState.activeGameId = saved.sourceGameId;
+          appState.ply = saved.basePly;
+          appState.exploration = null;
+        }
+        appState.academyExploration = null;
+      }
       document.getElementById('left-panel-db').classList.toggle('hidden', isAc);
       document.getElementById('left-panel-db').classList.toggle('flex', !isAc);
       document.getElementById('left-panel-academy').classList.toggle('hidden', !isAc);
@@ -3683,6 +3691,7 @@
       const cta = document.getElementById('anim-complete-cta'); if (cta) cta.classList.add('hidden');
       const pw = document.getElementById('opening-anim-progress-wrap'); if (pw) pw.classList.add('hidden');
       const sameLesson = appState.activeLessonId === lessonId;
+      appState.academyExploration = null;
       appState.activeLessonId = lessonId;
       appState.academyMode = mode;
       appState.activeVariantIdx = variantIdx !== null ? variantIdx : (sameLesson ? appState.activeVariantIdx : 0);
@@ -3936,7 +3945,11 @@
       const isAc = appState.appMode === 'academy';
       const activeGame = getActiveGame();
       const lastMove = isAc
-        ? (appState.lessonStep > 0 ? appState.lessonMoves[appState.lessonStep - 1] : null)
+        ? (appState.academyExploration
+          ? (appState.academyExploration.cursor > 0
+            ? appState.academyExploration.moves[appState.academyExploration.cursor - 1]
+            : null)
+          : (appState.lessonStep > 0 ? appState.lessonMoves[appState.lessonStep - 1] : null))
         : appState.exploration
           ? (appState.exploration.cursor > 0
             ? appState.exploration.moves[appState.exploration.cursor - 1]
@@ -3953,9 +3966,7 @@
       // Determine active badge on destination square
       let destBadgeKey = null;
       if (lastMove) {
-        if (isAc) {
-          destBadgeKey = isMate ? 'checkmate' : 'book';
-        } else {
+        if (!isAc) {
           destBadgeKey = isMate ? 'checkmate' : (lastMove.badge || nagToBadgeKey(lastMove.nag));
         }
       }
@@ -4016,6 +4027,7 @@
             badgeHtml = `<span class="move-badge-on-board" style="background:${b.color};" title="${b.label}">${b.svg}</span>`;
           }
 
+          if (isAc) badgeHtml = '';
           const coordColor = isLight ? 'text-[#8c232c]' : 'text-[#f3e5e5]';
           const rankLabel = vc === 0 ? `<span class="coord-rank ${coordColor}">${8 - r}</span>` : '';
           const fileLabel = vr === 7 ? `<span class="coord-file ${coordColor}">${FILES[c]}</span>` : '';
@@ -4116,9 +4128,14 @@
 
     function renderNotation(state) {
       const isAc = appState.appMode === 'academy';
+      const academyLine = isAc && appState.academyExploration;
       const activeGame = getActiveGame();
-      const moves = isAc ? appState.lessonMoves : activeGame.moves;
-      const curPly = isAc ? appState.lessonStep : (appState.exploration ? appState.exploration.basePly : appState.ply);
+      const moves = isAc
+        ? (academyLine ? appState.academyExploration.moves : appState.lessonMoves)
+        : activeGame.moves;
+      const curPly = isAc
+        ? (academyLine ? appState.academyExploration.cursor : appState.lessonStep)
+        : (appState.exploration ? appState.exploration.basePly : appState.ply);
       const container = document.getElementById('move-list');
       document.getElementById('fen-input').value = toFEN(state);
 
@@ -4198,7 +4215,9 @@
       }
 
       const miniBadge = (m) => {
-        const key = isAc ? 'book' : (m.badge || nagToBadgeKey(m.nag) || (m.san.endsWith('#') ? 'checkmate' : null));
+        // Classification icons belong exclusively to the game analyzer, never to Academy lessons.
+        if (isAc) return '';
+        const key = m.badge || nagToBadgeKey(m.nag) || (m.san.endsWith('#') ? 'checkmate' : null);
         if (!key || !MOVE_BADGES[key]) return '';
         const b = MOVE_BADGES[key];
         return `<span class="badge-mini" style="background:${b.color};" title="${b.label}">${b.svg}</span>`;
@@ -4236,7 +4255,8 @@
             stopAutoplay();
             stopOpeningAnimation();
             const p = parseInt(btn.dataset.ply, 10);
-            if (isAc) appState.lessonStep = p;
+            if (isAc && academyLine) appState.academyExploration.cursor = p;
+            else if (isAc) appState.lessonStep = p;
             else {
               appState.exploration = null;
               appState.ply = p;
@@ -4251,6 +4271,13 @@
 
         const activeBtn = container.querySelector(`[data-ply="${curPly}"]`);
         if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+      }
+
+      if (isAc && appState.academyExploration) {
+        const linePanel = document.createElement('div');
+        linePanel.className = 'mt-3 rounded-lg border border-emerald-800/70 bg-emerald-950/20 p-2 text-[10px] text-emerald-200';
+        linePanel.textContent = 'CONTINUACIÓN DE STOCKFISH · VARIANTE TEMPORAL DE LA APERTURA';
+        container.appendChild(linePanel);
       }
 
       if (!isAc && appState.exploration) {
