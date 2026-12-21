@@ -172,6 +172,117 @@ class EngineAPI:
             except Exception as exc:
                 return {"error": str(exc)}
 
+    def analyze_positions(self, fens, depth: int = 12):
+        """Analyze a batch of FEN positions with the loaded UCI engine.
+
+        Scores are returned from the side-to-move perspective, as defined by UCI.
+        The UI converts them to a stable White POV before computing accuracy.
+        """
+        if not isinstance(fens, list) or not fens:
+            return {"ok": False, "error": "No hay posiciones para analizar.", "results": []}
+        if len(fens) > 500:
+            return {"ok": False, "error": "El lote supera el límite de 500 posiciones.", "results": []}
+
+        depth = max(8, min(22, int(depth)))
+        results = []
+
+        def valid_fen(value):
+            if not isinstance(value, str):
+                return False
+            fields = value.strip().split()
+            if len(fields) != 6:
+                return False
+            board, turn, castling, ep, halfmove, fullmove = fields
+            if not re.fullmatch(r"[rnbqkpRNBQKP1-8/]+", board):
+                return False
+            if turn not in ("w", "b"):
+                return False
+            if castling != "-" and not re.fullmatch(r"K?Q?k?q?", castling):
+                return False
+            if ep != "-" and not re.fullmatch(r"[a-h][36]", ep):
+                return False
+            return halfmove.isdigit() and fullmove.isdigit()
+
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                return {"ok": False, "error": "Motor UCI no cargado.", "results": []}
+
+            try:
+                self.proc.stdin.write("stop\\n")
+                self.proc.stdin.write("isready\\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        raise RuntimeError("El motor se cerró durante el análisis.")
+                    if line.strip() == "readyok":
+                        break
+
+                for index, fen in enumerate(fens):
+                    if not valid_fen(fen):
+                        results.append({"index": index, "error": "FEN no válida."})
+                        continue
+
+                    self.proc.stdin.write(f"position fen {fen.strip()}\\n")
+                    self.proc.stdin.write(f"go depth {depth}\\n")
+                    self.proc.stdin.flush()
+
+                    info = {
+                        "index": index,
+                        "depth": 0,
+                        "nodes": 0,
+                        "time_ms": 0,
+                        "score_cp": None,
+                        "mate_in": None,
+                        "pv": [],
+                        "bestmove": None,
+                    }
+
+                    while True:
+                        line = self.proc.stdout.readline()
+                        if not line:
+                            raise RuntimeError("El motor dejó de responder durante el análisis.")
+                        line = line.strip()
+                        if line.startswith("info "):
+                            dm = re.search(r"\\bdepth (\\d+)", line)
+                            nm = re.search(r"\\bnodes (\\d+)", line)
+                            tm = re.search(r"\\btime (\\d+)", line)
+                            cp = re.search(r"\\bscore cp (-?\\d+)", line)
+                            mt = re.search(r"\\bscore mate (-?\\d+)", line)
+                            pv = re.search(r"\\bpv (.+)$", line)
+                            if dm:
+                                info["depth"] = int(dm.group(1))
+                            if nm:
+                                info["nodes"] = int(nm.group(1))
+                            if tm:
+                                info["time_ms"] = int(tm.group(1))
+                            if mt:
+                                info["mate_in"] = int(mt.group(1))
+                                info["score_cp"] = None
+                            elif cp:
+                                info["score_cp"] = int(cp.group(1))
+                                info["mate_in"] = None
+                            if pv:
+                                info["pv"] = pv.group(1).split()
+                        elif line.startswith("bestmove "):
+                            parts = line.split()
+                            info["bestmove"] = parts[1] if len(parts) > 1 else None
+                            break
+
+                    if info["bestmove"] is None:
+                        info["error"] = "El motor no devolvió una mejor jugada."
+                    results.append(info)
+
+            except Exception as exc:
+                return {"ok": False, "error": str(exc), "results": results}
+
+        return {
+            "ok": True,
+            "engine_name": self.engine_name,
+            "depth": depth,
+            "results": results,
+        }
+
     def stop_analysis(self):
         if self.proc and self.proc.poll() is None:
             try:
