@@ -37,9 +37,8 @@
     return valid.length / valid.reduce((sum, value) => sum + 1 / value, 0);
   }
 
-  function gameAccuracy(rows, color, predicate = () => true) {
-    // Volatility windows are always calculated over the complete, chronological
-    // game. Phase reports filter moves only after those global weights exist.
+  function gameAccuracy(rows, color) {
+    // The caller supplies either the full game or one chronological phase slice.
     const moves = rows || [];
     if (!moves.length) return null;
     const positionWins = [moves[0].winBefore, ...moves.map(move => move.winAfter)];
@@ -58,7 +57,7 @@
     const playerItems = [];
 
     moves.forEach((move, index) => {
-      if (move.color !== color || !predicate(move)) return;
+      if (move.color !== color) return;
       const volatility = standardDeviation(windows[index] || positionWins);
       const weight = clamp(volatility, 0.5, 12);
       playerItems.push({ value: move.accuracy, weight });
@@ -206,7 +205,8 @@
     const overall = gameAccuracy(rows, color);
     const phases = {};
     ["opening", "middlegame", "endgame"].forEach(phase => {
-      phases[phase] = gameAccuracy(rows, color, row => row.phase === phase);
+      // Lichess recomputes gameAccuracy on each phase's own chronological slice.
+      phases[phase] = gameAccuracy(rows.filter(row => row.phase === phase), color);
     });
     const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0, checkmate: 0 };
     selected.forEach(row => { if (counts[row.badge] !== undefined) counts[row.badge]++; });
