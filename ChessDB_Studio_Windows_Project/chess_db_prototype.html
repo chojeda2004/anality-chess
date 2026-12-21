@@ -4430,6 +4430,8 @@
       }
 
       if (sfController.ready) {
+        appState.lastEngineResult = null;
+        refreshAcademyEnginePanel(null);
         sfController.analyze(state, appState.engineDepth);
       } else {
         refreshAcademyEnginePanel(null);
@@ -5122,11 +5124,42 @@
     document.getElementById('btn-lesson-practice').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
 
     document.getElementById('btn-coach-prev').addEventListener('click', () => {
-      if (appState.lessonStep > 0) { appState.lessonStep--; appState.selectedSq = null; renderAll(); }
+      if (appState.academyExploration) {
+        if (appState.academyExploration.cursor > 0) appState.academyExploration.cursor--;
+      } else if (appState.lessonStep > 0) {
+        appState.lessonStep--;
+      }
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      renderAll();
     });
     document.getElementById('btn-coach-next').addEventListener('click', () => {
-      if (appState.lessonStep < appState.lessonMoves.length) { const prevSt = getCurrentBoardState(); const mv = appState.lessonMoves[appState.lessonStep]; appState.lessonStep++; appState.selectedSq = null; playMoveSound(mv.captured ? 'capture' : 'move'); renderAll(); animatePieceSlide(mv, prevSt.board[mv.fromR][mv.fromC]); }
+      if (appState.academyExploration) {
+        if (appState.academyExploration.cursor < appState.academyExploration.moves.length) {
+          appState.academyExploration.cursor++;
+          appState.selectedSq = null;
+          appState.lastEngineResult = null;
+          renderAll();
+        }
+        return;
+      }
+      if (appState.lessonStep < appState.lessonMoves.length) {
+        const prevSt = getCurrentBoardState();
+        const mv = appState.lessonMoves[appState.lessonStep];
+        appState.lessonStep++;
+        appState.selectedSq = null;
+        playMoveSound(mv.captured ? 'capture' : 'move');
+        renderAll();
+        animatePieceSlide(mv, prevSt.board[mv.fromR][mv.fromC]);
+      }
     });
+    document.getElementById('btn-academy-engine-toggle').addEventListener('click', () => {
+      setEngineEnabled(!appState.engineOn);
+    });
+    document.getElementById('btn-academy-explore').addEventListener('click', () => {
+      beginAcademyExploration(true);
+    });
+    document.getElementById('btn-academy-return').addEventListener('click', exitAcademyExploration);
 
     document.getElementById('btn-practice-hint').addEventListener('click', () => {
       if (appState.lessonStep < appState.lessonMoves.length) {
@@ -5162,7 +5195,8 @@
 
     document.getElementById('btn-first').addEventListener('click', () => {
       stopAutoplay();
-      if (appState.appMode === 'academy') appState.lessonStep = 0;
+      if (appState.appMode === 'academy' && appState.academyExploration) appState.academyExploration.cursor = 0;
+      else if (appState.appMode === 'academy') appState.lessonStep = 0;
       else if (appState.exploration) appState.exploration.cursor = 0;
       else appState.ply = 0;
       appState.selectedSq = null;
@@ -5171,7 +5205,9 @@
     });
     document.getElementById('btn-prev').addEventListener('click', () => {
       stopAutoplay();
-      if (appState.appMode === 'academy') { if (appState.lessonStep > 0) appState.lessonStep--; }
+      if (appState.appMode === 'academy' && appState.academyExploration) {
+        if (appState.academyExploration.cursor > 0) appState.academyExploration.cursor--;
+      } else if (appState.appMode === 'academy') { if (appState.lessonStep > 0) appState.lessonStep--; }
       else if (appState.exploration) { if (appState.exploration.cursor > 0) appState.exploration.cursor--; }
       else { if (appState.ply > 0) appState.ply--; }
       appState.selectedSq = null;
@@ -5183,7 +5219,14 @@
       stopOpeningAnimation();
       const prevSt = getCurrentBoardState();
       let mv = null;
-      if (appState.appMode === 'academy') {
+      if (appState.appMode === 'academy' && appState.academyExploration) {
+        const line = appState.academyExploration;
+        if (line.cursor < line.moves.length) {
+          mv = line.moves[line.cursor];
+          line.cursor++;
+          playMoveSound(mv.captured ? 'capture' : 'move');
+        } else showToast('Fin de la variante. Mueve una pieza para probar otra continuación.');
+      } else if (appState.appMode === 'academy') {
         if (appState.lessonStep < appState.lessonMoves.length) { mv = appState.lessonMoves[appState.lessonStep]; appState.lessonStep++; playMoveSound(mv.captured ? 'capture' : 'move'); }
       } else if (appState.exploration) {
         const line = appState.exploration;
@@ -5204,7 +5247,8 @@
     });
     document.getElementById('btn-last').addEventListener('click', () => {
       stopAutoplay();
-      if (appState.appMode === 'academy') appState.lessonStep = appState.lessonMoves.length;
+      if (appState.appMode === 'academy' && appState.academyExploration) appState.academyExploration.cursor = appState.academyExploration.moves.length;
+      else if (appState.appMode === 'academy') appState.lessonStep = appState.lessonMoves.length;
       else if (appState.exploration) appState.exploration.cursor = appState.exploration.moves.length;
       else appState.ply = getActiveGame().moves.length;
       appState.selectedSq = null;
@@ -5309,13 +5353,7 @@
     });
 
     document.getElementById('btn-toggle-engine').addEventListener('click', () => {
-      appState.engineOn = !appState.engineOn;
-      const btn = document.getElementById('btn-toggle-engine');
-      btn.textContent = appState.engineOn ? 'Activo' : 'Pausado';
-      btn.className = appState.engineOn
-        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition'
-        : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition';
-      renderEngine(getCurrentBoardState());
+      setEngineEnabled(!appState.engineOn);
     });
 
     document.getElementById('engine-depth').addEventListener('change', (e) => {
@@ -5324,12 +5362,7 @@
     });
 
     document.getElementById('btn-play-best').addEventListener('click', () => {
-      if (!appState.engineOn) {
-        appState.engineOn = true;
-        document.getElementById('btn-toggle-engine').textContent = 'Activo';
-        document.getElementById('btn-toggle-engine').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition';
-        renderEngine(getCurrentBoardState());
-      }
+      if (!appState.engineOn) setEngineEnabled(true);
       if (appState.lastEngineResult && appState.lastEngineResult.bestMove) executeUserMove(appState.lastEngineResult.bestMove);
     });
 
