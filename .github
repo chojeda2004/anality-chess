@@ -1,0 +1,54 @@
+name: Build ChessDB Studio EXE (Windows + Stockfish 19)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ChessDB_Studio_Windows_Project
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Descargar Stockfish 19 oficial para Windows
+        shell: pwsh
+        run: |
+          $headers = @{ "User-Agent" = "ChessDB-Studio-Builder" }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/official-stockfish/Stockfish/releases/latest" -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -like "*windows-x86-64-universal*.zip" } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $release.assets | Where-Object { $_.name -like "*windows-x86-64*.zip" } | Select-Object -First 1
+          }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "stockfish_win.zip"
+          Expand-Archive -Path "stockfish_win.zip" -DestinationPath "sf_extract" -Force
+          $sfExe = Get-ChildItem -Path "sf_extract" -Recurse -Filter "*.exe" | Select-Object -First 1
+          Copy-Item -Path $sfExe.FullName -Destination "stockfish.exe" -Force
+
+      - name: Compilar ChessDB_Studio.exe con PyInstaller
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name ChessDB_Studio
+          --add-data "chess_db_prototype.html;."
+          --add-binary "stockfish.exe;."
+          app.py
+
+      - name: Subir ChessDB_Studio.exe como Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessDB_Studio-Windows-EXE
+          path: ChessDB_Studio_Windows_Project/dist/ChessDB_Studio.exe
