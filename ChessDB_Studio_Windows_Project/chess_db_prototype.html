@@ -2533,11 +2533,18 @@
 
     async function classifyGameMoves(game, showFeedback = false) {
       if (!game || !Array.isArray(game.moves) || !game.moves.length) return;
+      if (game.analysisInProgress) {
+        showToast("El análisis de esta partida ya está en curso.");
+        return;
+      }
+      game.analysisInProgress = true;
       if (!window.ChessDBAnalysis) {
+        game.analysisInProgress = false;
         showToast("No se pudo cargar el módulo de análisis.");
         return;
       }
       if (!sfController.ready) {
+        game.analysisInProgress = false;
         showToast("Stockfish todavía no está listo. Carga o activa el motor antes de analizar.");
         const status = document.getElementById("review-engine-status");
         if (status) status.textContent = "Stockfish no está disponible. Comprueba el motor UCI.";
@@ -2713,6 +2720,7 @@
         showToast("No se pudo completar el análisis: " + (error && error.message ? error.message : "error de Stockfish"));
         return null;
       } finally {
+        game.analysisInProgress = false;
         if (runButton) { runButton.disabled = false; runButton.textContent = "Analizar"; }
       }
     }
