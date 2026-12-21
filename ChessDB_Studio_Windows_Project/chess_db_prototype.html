@@ -2690,20 +2690,58 @@
           const bestVariation = variationSanFromReviewUci(fens[i], positions[i].pv || []);
           const tacticalMotifs = detectTacticalMotifs(fens[i], bestmove);
           const isBook = i < bookPlyCount;
+          const beforeState = parseFEN(fens[i]);
+          const afterState = parseFEN(fens[i + 1]);
+          const movedPiece = beforeState.board[move.fromR][move.fromC];
+          const pieceValues = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 };
+          const pieceType = movedPiece ? movedPiece[1] : "";
+          const opponentColor = moverColor === "w" ? "b" : "w";
+          const opponentCapturesOffered = generateLegalMoves(afterState).filter(reply =>
+            reply.toR === move.toR && reply.toC === move.toC &&
+            afterState.board[reply.fromR][reply.fromC] &&
+            afterState.board[reply.fromR][reply.fromC][0] === opponentColor
+          );
+          const playedUci = window.ChessDBAnalysis.uciFromMove(move);
+          const isNearBest = playedUci === bestmove || winLoss <= 1.0;
+          const brilliantSacrifice = !isBook &&
+            !!movedPiece &&
+            pieceValues[pieceType] >= 3 &&
+            opponentCapturesOffered.length > 0 &&
+            isNearBest &&
+            winAfterPlayer >= 45 &&
+            winBeforePlayer < 95 &&
+            !String(move.san || "").endsWith("#");
+          const greatSwing = !isBook && !brilliantSacrifice && isNearBest &&
+            ((winBeforePlayer <= 40 && winAfterPlayer >= 48) ||
+             (winBeforePlayer <= 58 && winAfterPlayer >= 68 && winAfterPlayer - winBeforePlayer >= 8));
+          const opponentBestmove = positions[i + 1].bestmove || "";
+          const opponentBestCapture = opponentCapturesOffered.some(reply =>
+            window.ChessDBAnalysis.uciFromMove(reply) === opponentBestmove
+          );
           const classification = window.ChessDBAnalysis.classifyMove(move, {
-            accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer, bestmove
+            accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer,
+            bestmove, brilliant: brilliantSacrifice, great: greatSwing
           }, isBook);
 
           const explicit = nagToBadgeKey(move.nag);
-          const badge = explicit || classification.badge;
+          const badge = ["brilliant", "great"].includes(classification.badge)
+            ? classification.badge
+            : (explicit || classification.badge);
           const tacticalBest = tacticalMotifs.length > 0 || (!!bestSan && (bestSan.includes("x") || /[+#]$/.test(bestSan)));
-          const explanation = tacticalBest && !classification.isBest && winLoss >= 3
-            ? "La mejor línea contenía " + (tacticalMotifs.join(", ") || "una captura o jaque táctico") + " (" + bestSan + ")."
-            : classification.missedWin
-              ? "La jugada dejó escapar una posición prácticamente ganada."
-              : bestSan && !classification.isBest && winLoss >= 2
-                ? "La alternativa más precisa era " + bestSan + "."
-                : "";
+          const pieceNames = { P: "peón", N: "caballo", B: "alfil", R: "torre", Q: "dama" };
+          const explanation = brilliantSacrifice
+            ? "¡Brillante! Sacrificio de " + (pieceNames[pieceType] || "pieza") +
+              ": el rival podía capturarla, pero Stockfish mantiene la posición favorable. " +
+              (opponentBestCapture ? "La mejor respuesta acepta el sacrificio." : "La captura no es la mejor respuesta.")
+            : greatSwing
+              ? "Gran jugada: encuentras una continuación crítica que cambia significativamente las posibilidades de la posición."
+              : tacticalBest && !classification.isBest && winLoss >= 3
+                ? "La mejor línea contenía " + (tacticalMotifs.join(", ") || "una captura o jaque táctico") + " (" + bestSan + ")."
+                : classification.missedWin
+                  ? "La jugada dejó escapar una posición prácticamente ganada."
+                  : bestSan && !classification.isBest && winLoss >= 2
+                    ? "La alternativa más precisa era " + bestSan + "."
+                    : "";
 
           move.cpl = Math.max(0, Math.round(beforePov - afterPov));
           move.evalCp = afterWhite;
@@ -2717,6 +2755,9 @@
           move.bestSan = bestSan;
           move.bestVariation = bestVariation;
           move.tacticalMotifs = tacticalMotifs;
+          move.sacrificeDetected = brilliantSacrifice;
+          move.sacrificedPiece = brilliantSacrifice ? pieceType : null;
+          move.opponentBestCapture = opponentBestCapture;
           move.analysisDepth = positions[i].depth || depth;
           move.analysisNodes = positions[i].nodes || 0;
           move.phase = window.ChessDBAnalysis.phaseOfFen(fens[i], i);
@@ -2748,6 +2789,9 @@
             bestVariation,
             tactical: tacticalBest && !classification.isBest,
             tacticalMotifs,
+            sacrifice: brilliantSacrifice,
+            sacrificedPiece: brilliantSacrifice ? pieceType : null,
+            opponentBestCapture,
             clockSpentSeconds,
             badge,
             explanation,
