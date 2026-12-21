@@ -410,7 +410,7 @@
     </section>
 
     <!-- Right Column: Notation, Stockfish 19 Engine, Reference Tree & Tutor Coach -->
-    <section class="lg:col-span-4 bg-[#101014] border border-red-900/40 rounded-xl flex flex-col min-h-0 overflow-hidden lg:h-[calc(100vh-5.5rem)] lg:max-h-[calc(100vh-5.5rem)]">
+    <section class="lg:col-span-4 bg-[#101014] border border-red-900/40 rounded-xl flex flex-col min-h-0 overflow-hidden min-[560px]:h-[calc(100vh-5.5rem)] min-[560px]:max-h-[calc(100vh-5.5rem)]">
       <!-- Tabs -->
       <div class="grid grid-cols-4 shrink-0 border-b border-red-900/40 bg-black/60 text-[11px] font-semibold">
         <button type="button" data-tab="notation" class="tab-btn py-2.5 px-1.5 flex items-center justify-center gap-1 border-b-2 border-red-500 text-white transition">
@@ -596,7 +596,7 @@
           </div>
         </div>
 
-        <div id="notation-workspace" class="grid grid-cols-1 sm:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] gap-2 flex-1 min-h-0 overflow-hidden p-2">
+        <div id="notation-workspace" class="grid grid-cols-1 min-[560px]:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] gap-2 flex-1 min-h-0 overflow-hidden p-2">
           <div id="move-list" class="min-h-0 overflow-y-auto custom-scroll rounded-lg bg-black/30 border border-zinc-800 p-2">
             <!-- Populated dynamically -->
           </div>
@@ -4216,7 +4216,7 @@
       const explanationEmpty = document.getElementById('review-explanation-empty');
       const card = document.getElementById('review-coach-card');
       if (explanationPanel) explanationPanel.classList.toggle('hidden', isAc);
-      container.classList.toggle('sm:col-span-2', isAc);
+      container.classList.toggle('min-[560px]:col-span-2', isAc);
 
       const reviewMove = !isAc && appState.exploration && appState.exploration.cursor > 0
         ? appState.exploration.moves[appState.exploration.cursor - 1]
