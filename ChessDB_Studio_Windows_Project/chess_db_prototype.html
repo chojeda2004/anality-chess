@@ -214,7 +214,7 @@
               STOCKFISH 19
             </span>
           </div>
-          <p class="text-[11px] text-zinc-400 hidden md:block leading-none mt-0.5">Base PGN • Stockfish 19 WASM • Academia de Aperturas y Finales</p>
+          <p class="text-[11px] text-zinc-400 hidden md:block leading-none mt-0.5">Base PGN • Stockfish 19 • Academia de Aperturas y Finales</p>
         </div>
       </div>
 
@@ -2765,20 +2765,19 @@
         showToast("El análisis de esta partida ya está en curso.");
         return;
       }
-      activeReviewGameId = game.id;
-      game.analysisInProgress = true;
       if (!window.ChessDBAnalysis) {
-        game.analysisInProgress = false;
         showToast("No se pudo cargar el módulo de análisis.");
         return;
       }
       if (!sfController.ready) {
-        game.analysisInProgress = false;
-        showToast("Stockfish todavía no está listo. Carga o activa el motor antes de analizar.");
+        showToast("Stockfish todavía no está listo. La partida se analizará cuando el motor esté disponible.");
         const status = document.getElementById("review-engine-status");
-        if (status) status.textContent = "Stockfish no está disponible. Comprueba el motor UCI.";
+        if (status) status.textContent = "Esperando a que Stockfish esté listo.";
+        pendingReviewGameId = game.id;
         return;
       }
+      activeReviewGameId = game.id;
+      game.analysisInProgress = true;
 
       const status = document.getElementById("review-engine-status");
       const progressBar = document.getElementById("review-progress-bar");
@@ -3526,6 +3525,7 @@
 
     function setAppMode(mode) {
       stopAutoplay();
+      const previousMode = appState.appMode;
       appState.appMode = mode;
       appState.selectedSq = null;
       appState.practiceHintMove = null;
@@ -3655,6 +3655,7 @@
           appState.lastEngineResult = null;
           appState.selectedSq = null;
           renderAll();
+          queueSelectedGameAnalysis();
           queueSelectedGameAnalysis();
         });
       });
