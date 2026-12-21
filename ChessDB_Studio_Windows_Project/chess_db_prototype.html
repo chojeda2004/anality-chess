@@ -4384,9 +4384,11 @@
       document.getElementById('engine-depth-live').textContent = `Prof: ${res.depth || 0}`;
       document.getElementById('engine-nodes').textContent = `Nodos: ${(res.nodes || 0).toLocaleString('es-ES')}`;
       document.getElementById('engine-time').textContent = `Tiempo: ${res.ms || 0} ms`;
+      refreshAcademyEnginePanel(res);
 
-      // Do not spoil Practice Mode with engine arrow!
-      if (appState.appMode === 'academy' && appState.academyMode === 'practice') {
+      // Preserve practice hints until the free Academy continuation begins.
+      if (appState.appMode === 'academy' && appState.academyMode === 'practice' &&
+          !appState.academyExploration && !appState.engineOn) {
         renderArrow(appState.practiceHintMove, 'rgba(250, 204, 21, 0.9)');
       } else if (appState.engineOn) {
         renderArrow(res.bestMove, 'rgba(239, 68, 68, 0.88)');
@@ -4415,19 +4417,22 @@
         document.getElementById('engine-eval-badge').textContent = 'Pausado';
         document.getElementById('engine-best-move').textContent = '—';
         document.getElementById('engine-pv').textContent = 'Activa Stockfish 19 para analizar.';
-        if (appState.appMode === 'academy' && appState.academyMode === 'practice') {
+        if (appState.appMode === 'academy' && appState.academyMode === 'practice' &&
+            !appState.academyExploration) {
           renderArrow(appState.practiceHintMove, 'rgba(250, 204, 21, 0.9)');
         } else if (appState.appMode === 'db') {
           renderStoredBestMoveArrow(state);
         } else {
           renderArrow(null);
         }
+        refreshAcademyEnginePanel(null);
         return;
       }
 
       if (sfController.ready) {
         sfController.analyze(state, appState.engineDepth);
       } else {
+        refreshAcademyEnginePanel(null);
         const res = searchLocalFallback(state, 2);
         updateEngineUI(res);
       }
@@ -4639,8 +4644,8 @@
       renderBoard(state);
       if (!appState.engineOn) renderStoredPositionEvaluation();
 
-      // Keep an active engine searching after moves, even if its tab is hidden.
-      if (appState.engineOn && appState.appMode === 'db' && appState.activeTab !== 'engine') renderEngine(state);
+      // Keep Stockfish attached to the current board in both the analyzer and Academy.
+      if (appState.engineOn && appState.activeTab !== 'engine') renderEngine(state);
 
       // Hidden tabs can contain expensive work (especially the PGN book tree).
       // Render a tab only when the user opens it.
