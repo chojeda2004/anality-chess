@@ -205,6 +205,7 @@
         bestSan: row.bestSan || "",
         bestVariation: row.bestVariation || [],
         tactical: !!row.tactical,
+        tacticalMotifs: row.tacticalMotifs || [],
         badge: row.badge,
         explanation: row.explanation || ""
       }));
