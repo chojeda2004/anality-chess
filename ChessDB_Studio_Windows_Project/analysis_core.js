@@ -37,15 +37,17 @@
     return valid.length / valid.reduce((sum, value) => sum + 1 / value, 0);
   }
 
-  function gameAccuracy(rows, color) {
+  function gameAccuracy(rows, color, predicate = () => true) {
+    // Volatility windows are always calculated over the complete, chronological
+    // game. Phase reports filter moves only after those global weights exist.
     const moves = rows || [];
     if (!moves.length) return null;
     const positionWins = [moves[0].winBefore, ...moves.map(move => move.winAfter)];
-    const windowSize = Math.min(positionWins.length, clamp(Math.floor((positionWins.length - 1) / 10), 2, 8));
+    const windowSize = Math.min(positionWins.length, clamp(Math.floor(moves.length / 10), 2, 8));
     const playerItems = [];
 
     moves.forEach((move, index) => {
-      if (move.color !== color) return;
+      if (move.color !== color || !predicate(move)) return;
       const start = clamp(index - (windowSize - 2), 0, Math.max(0, positionWins.length - windowSize));
       const volatility = standardDeviation(positionWins.slice(start, start + windowSize));
       const weight = clamp(volatility, 0.5, 12);
@@ -174,14 +176,19 @@
     const loss = analysis.winLoss;
     const played = uciFromMove(move);
     const isBest = !!analysis.bestmove && played === analysis.bestmove;
+    const nearBest = isBest || loss <= 1.0;
     if (move.san && move.san.endsWith("#")) return { badge: "checkmate", accuracy, winLoss: loss, isBest };
     if (isBook) return { badge: "book", accuracy, winLoss: loss, isBest };
-    if (isBest && loss <= 0.05) return { badge: "best", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 98) return { badge: "excellent", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 94) return { badge: "good", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 80) return { badge: "inaccuracy", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 60) return { badge: "mistake", accuracy, winLoss: loss, isBest };
-    return { badge: "blunder", accuracy, winLoss: loss, isBest, missedWin: analysis.winBefore >= 90 && analysis.winAfter <= 50 };
+    if (nearBest && analysis.brilliant) return { badge: "brilliant", accuracy, winLoss: loss, isBest, nearBest };
+    if (nearBest && analysis.great) return { badge: "great", accuracy, winLoss: loss, isBest, nearBest };
+    if (isBest && loss <= 0.05) return { badge: "best", accuracy, winLoss: loss, isBest, nearBest };
+    // Expected-point loss bands adapted to the Win% scale (percentage points).
+    // They are not Chess.com's private, rating-adjusted CAPS2 implementation.
+    if (loss < 2) return { badge: "excellent", accuracy, winLoss: loss, isBest, nearBest };
+    if (loss < 5) return { badge: "good", accuracy, winLoss: loss, isBest, nearBest };
+    if (loss < 10) return { badge: "inaccuracy", accuracy, winLoss: loss, isBest, nearBest };
+    if (loss < 20) return { badge: "mistake", accuracy, winLoss: loss, isBest, nearBest };
+    return { badge: "blunder", accuracy, winLoss: loss, isBest, nearBest, missedWin: analysis.winBefore >= 90 && analysis.winAfter <= 50 };
   }
 
   function reportForColor(rows, color) {
@@ -189,7 +196,7 @@
     const overall = gameAccuracy(rows, color);
     const phases = {};
     ["opening", "middlegame", "endgame"].forEach(phase => {
-      phases[phase] = gameAccuracy(rows.filter(row => row.phase === phase), color);
+      phases[phase] = gameAccuracy(rows, color, row => row.phase === phase);
     });
     const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0, checkmate: 0 };
     selected.forEach(row => { if (counts[row.badge] !== undefined) counts[row.badge]++; });
