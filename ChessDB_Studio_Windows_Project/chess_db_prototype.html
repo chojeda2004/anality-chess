@@ -3073,6 +3073,13 @@
       return ACADEMY_LESSONS.find(l => l.id === appState.activeLessonId) || ACADEMY_LESSONS[0];
     }
 
+    function getGameBoardAtPly(game, ply) {
+      const startFen = game && game.startFen ? game.startFen : START_FEN;
+      if (!game || ply <= 0) return parseFEN(startFen);
+      const move = game.moves[Math.min(ply, game.moves.length) - 1];
+      return parseFEN(move ? move.fenAfter : startFen);
+    }
+
     function getCurrentBoardState() {
       if (appState.appMode === 'academy') {
         const lesson = getActiveLesson();
@@ -3082,9 +3089,13 @@
       }
       const game = getActiveGame();
       if (!game) return parseFEN(START_FEN);
-      if (appState.ply === 0) return parseFEN(game.startFen || START_FEN);
-      const m = game.moves[appState.ply - 1];
-      return parseFEN(m ? m.fenAfter : (game.startFen || START_FEN));
+      if (appState.exploration) {
+        let state = getGameBoardAtPly(game, appState.exploration.basePly);
+        const visibleMoves = appState.exploration.moves.slice(0, appState.exploration.cursor);
+        if (visibleMoves.length) state = parseFEN(visibleMoves[visibleMoves.length - 1].fenAfter);
+        return state;
+      }
+      return getGameBoardAtPly(game, appState.ply);
     }
 
     // =========================================================================
@@ -3130,6 +3141,7 @@
       appState.practiceHintMove = null;
 
       const isAc = mode === 'academy';
+      if (mode !== appState.appMode) appState.exploration = null;
       document.getElementById('left-panel-db').classList.toggle('hidden', isAc);
       document.getElementById('left-panel-db').classList.toggle('flex', !isAc);
       document.getElementById('left-panel-academy').classList.toggle('hidden', !isAc);
@@ -3355,8 +3367,11 @@
         const g = getActiveGame();
         document.getElementById('hdr-eco').textContent = g.eco || '—';
         document.getElementById('hdr-players').textContent = `${g.white} vs. ${g.black}`;
-        document.getElementById('hdr-meta').textContent = `${g.event} • ${g.site} (${g.date}) • ${g.opening}`;
-        document.getElementById('hdr-result').textContent = g.result || '*';
+        const baseMeta = `${g.event} • ${g.site} (${g.date}) • ${g.opening}`;
+        document.getElementById('hdr-meta').textContent = appState.exploration
+          ? baseMeta + ' • LÍNEA DE PRUEBA (PGN original intacto)'
+          : baseMeta;
+        document.getElementById('hdr-result').textContent = appState.exploration ? 'ANÁLISIS' : (g.result || '*');
       }
 
       const legal = generateLegalMoves(state);
@@ -3374,13 +3389,35 @@
       }
     }
 
+
+    function renderBoardPlayerNames() {
+      const game = getActiveGame();
+      const lesson = appState.appMode === 'academy' ? getActiveLesson() : null;
+      const whiteName = lesson ? 'Blancas' : ((game && game.white) || 'Blancas');
+      const blackName = lesson ? 'Negras' : ((game && game.black) || 'Negras');
+      const topColor = appState.flipped ? 'w' : 'b';
+      const bottomColor = appState.flipped ? 'b' : 'w';
+      const setLabel = (prefix, color, name) => {
+        const dot = document.getElementById(prefix + '-color');
+        const label = document.getElementById(prefix + '-name');
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (color === 'w' ? 'bg-white border border-zinc-400' : 'bg-zinc-900 border border-zinc-600');
+        if (label) label.textContent = name;
+      };
+      setLabel('board-player-top', topColor, topColor === 'w' ? whiteName : blackName);
+      setLabel('board-player-bottom', bottomColor, bottomColor === 'w' ? whiteName : blackName);
+    }
+
     function renderBoard(state) {
       const boardEl = document.getElementById('chessboard');
       const isAc = appState.appMode === 'academy';
       const activeGame = getActiveGame();
       const lastMove = isAc
         ? (appState.lessonStep > 0 ? appState.lessonMoves[appState.lessonStep - 1] : null)
-        : (appState.ply > 0 ? activeGame.moves[appState.ply - 1] : null);
+        : appState.exploration
+          ? (appState.exploration.cursor > 0
+            ? appState.exploration.moves[appState.exploration.cursor - 1]
+            : (appState.exploration.basePly > 0 ? activeGame.moves[appState.exploration.basePly - 1] : null))
+          : (appState.ply > 0 ? activeGame.moves[appState.ply - 1] : null);
 
       const legal = generateLegalMoves(state);
       const selMoves = appState.selectedSq ? legal.filter(m => m.fromR === appState.selectedSq[0] && m.fromC === appState.selectedSq[1]) : [];
@@ -3841,11 +3878,17 @@
       else renderDatabase();
 
       renderHeader(state);
+      renderBoardPlayerNames();
       renderBoard(state);
+
+      // Keep an active engine searching after moves, even if its tab is hidden.
+      if (appState.engineOn && appState.appMode === 'db' && appState.activeTab !== 'engine') renderEngine(state);
 
       // Hidden tabs can contain expensive work (especially the PGN book tree).
       // Render a tab only when the user opens it.
       renderActiveTab(state);
+      renderStoredBestMoveArrow(state);
+      updateExplorationButton();
     }
 
     // =========================================================================
