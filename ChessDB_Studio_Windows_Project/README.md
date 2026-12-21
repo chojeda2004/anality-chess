@@ -66,9 +66,8 @@ El tablero permite probar jugadas alternativas sobre una rama temporal. Si se in
 
 Las precisiones por apertura, medio juego y final siguen siendo estimaciones: se delimitan por material, desarrollo y derechos de enroque. La precisión total Win% mantiene un método inspirado en Lichess.
 
+### Inicio automático y visualización de evaluación
 
-La revisión incorpora precisión Win% inspirada en la implementación pública de Lichess (incluido el alineamiento de ventanas de volatilidad), precisión por fase calculada por separado para cada tramo estimado, clasificación de sacrificios brillantes y grandes jugadas, flechas para la mejor continuación y comparación MultiPV.
+Al importar un PGN o seleccionar una partida guardada, el programa programa automáticamente su análisis. Si Stockfish todavía está iniciando, la partida queda en espera y el análisis comienza en cuanto el motor esté listo. El resultado actualiza el informe, la gráfica de ventaja, las estadísticas por fase y la barra vertical de evaluación, incluso cuando el motor de análisis está pausado.
 
-El analizador permite crear una línea de prueba sobre el tablero: las jugadas alternativas se almacenan temporalmente y no sobrescriben el PGN importado. El botón **Volver a partida** descarta esa línea. La clasificación brillante es una aproximación transparente a los criterios públicos de Chess.com (sacrificio bueno, casi mejor jugada, posición no mala después y no completamente ganada antes); no es una réplica de su clasificador privado ni usa su ajuste por Elo.
-
-Las fases se estiman a partir del material, desarrollo y derechos de enroque; no son divisiones oficiales de Lichess. Por ello, los porcentajes por fase deben interpretarse como estimaciones del analizador.
+Las tarjetas de apertura, medio juego y final muestran por separado el porcentaje de precisión de blancas y negras con sus nombres. Los marcadores de la gráfica de ventaja son interactivos: al seleccionarlos, el tablero salta a esa jugada.
