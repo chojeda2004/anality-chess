@@ -341,7 +341,13 @@
 
       <!-- Board + Eval Bar Wrapper -->
       <div class="bg-[#101014] border border-red-900/40 rounded-xl p-3 flex flex-col items-center">
-        <div class="w-full max-w-[520px] flex items-stretch gap-2.5">
+        <div class="w-full max-w-[520px] flex flex-col gap-1.5">
+          <div id="board-player-top" class="flex items-center gap-2 px-1 py-1.5 text-xs text-zinc-300">
+            <span id="board-player-top-color" class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+            <span id="board-player-top-name" class="font-semibold truncate">Negras</span>
+            <span id="board-player-top-side" class="ml-auto text-[9px] uppercase tracking-wider text-zinc-500">Juegan arriba</span>
+          </div>
+          <div class="w-full flex items-stretch gap-2.5">
           <!-- Evaluation Bar -->
           <div class="w-6 sm:w-7 rounded-md overflow-hidden bg-zinc-950 border border-red-900/60 flex flex-col relative shrink-0" title="Evaluación Stockfish 19">
             <div id="eval-black" class="bg-[#09090b] transition-all duration-300 w-full" style="height: 50%;"></div>
@@ -355,6 +361,12 @@
             <!-- SVG Arrow Overlay for Best Move / Lesson Hint -->
             <div id="piece-anim-layer"></div>
             <svg id="board-arrows" viewBox="0 0 800 800" class="absolute inset-0 w-full h-full pointer-events-none z-20"></svg>
+          </div>
+          </div>
+          <div id="board-player-bottom" class="flex items-center gap-2 px-1 py-1.5 text-xs text-zinc-300">
+            <span id="board-player-bottom-color" class="w-2.5 h-2.5 rounded-full bg-zinc-200"></span>
+            <span id="board-player-bottom-name" class="font-semibold truncate">Blancas</span>
+            <span id="board-player-bottom-side" class="ml-auto text-[9px] uppercase tracking-wider text-zinc-500">Juegan abajo</span>
           </div>
         </div>
 
@@ -387,6 +399,10 @@
             <button id="btn-copy-fen" type="button" title="Copiar FEN actual" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs text-white border border-zinc-800 transition">
               <i data-lucide="copy" class="w-3.5 h-3.5 text-red-400"></i>
               <span>FEN</span>
+            </button>
+            <button id="btn-analysis-variation" type="button" title="Probar jugadas sin modificar el PGN original" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-xs text-emerald-100 border border-emerald-700/70 transition">
+              <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i>
+              <span>Probar jugadas</span>
             </button>
           </div>
         </div>
@@ -484,18 +500,40 @@
               <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 <div id="review-progress-bar" class="h-full bg-red-500 transition-all" style="width:0%"></div>
               </div>
+              <div class="bg-black/80 rounded-lg border border-emerald-900/50 p-2.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-300">Precisión de la partida</span>
+                  <span class="text-[9px] text-zinc-500">Método Win% estilo Lichess</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="rounded-md bg-zinc-950 border border-zinc-800 p-2">
+                    <p id="review-accuracy-white-name" class="text-[9px] text-zinc-400 truncate">Blancas</p>
+                    <p id="review-accuracy-white" class="text-xl font-extrabold text-white tabular-nums">—%</p>
+                    <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden mt-1"><div id="review-accuracy-white-bar" class="h-full bg-white" style="width:0%"></div></div>
+                  </div>
+                  <div class="rounded-md bg-zinc-950 border border-zinc-800 p-2">
+                    <p id="review-accuracy-black-name" class="text-[9px] text-zinc-400 truncate">Negras</p>
+                    <p id="review-accuracy-black" class="text-xl font-extrabold text-red-300 tabular-nums">—%</p>
+                    <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden mt-1"><div id="review-accuracy-black-bar" class="h-full bg-red-400" style="width:0%"></div></div>
+                  </div>
+                </div>
+                <p id="review-accuracy-method" class="text-[9px] leading-relaxed text-zinc-500">Importa una partida y pulsa Analizar para calcular la precisión de ambos jugadores.</p>
+              </div>
               <div class="grid grid-cols-3 gap-1.5" id="review-phase-grid">
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
                   <p class="text-[9px] text-zinc-500 uppercase">Apertura estimada</p>
-                  <p id="phase-opening" class="text-[11px] font-bold text-white">—</p>
+                  <p id="phase-opening" class="text-[10px] font-bold text-white">B — · N —</p>
+                  <p id="phase-opening-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
                 </div>
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
                   <p class="text-[9px] text-zinc-500 uppercase">Medio juego estimado</p>
-                  <p id="phase-middlegame" class="text-[11px] font-bold text-white">—</p>
+                  <p id="phase-middlegame" class="text-[10px] font-bold text-white">B — · N —</p>
+                  <p id="phase-middlegame-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
                 </div>
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
                   <p class="text-[9px] text-zinc-500 uppercase">Final estimado</p>
-                  <p id="phase-endgame" class="text-[11px] font-bold text-white">—</p>
+                  <p id="phase-endgame" class="text-[10px] font-bold text-white">B — · N —</p>
+                  <p id="phase-endgame-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
                 </div>
               </div>
               <div class="bg-black/80 rounded-lg border border-zinc-800 p-2 space-y-1">
@@ -2974,6 +3012,7 @@
       adviceOpen: false,
       activeGameId: null,
       ply: 0,
+      exploration: null,
       flipped: false,
       selectedSq: null,
       searchQuery: '',
