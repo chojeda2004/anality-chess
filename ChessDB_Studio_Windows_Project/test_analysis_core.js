@@ -41,7 +41,7 @@ assert.ok(A.expectedPointsFromWdl({win:500,draw:300,loss:200}, -400) <
   A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 0));
 assert.ok(Math.abs(
   A.expectedPointsFromWdl({win:500,draw:300,loss:200}, 400) +
-  A.expectedPointsFromWdl({win:500,draw:300,loss:200}, -400) - 1
+  A.expectedPointsFromWdl({win:200,draw:300,loss:500}, -400) - 1
 ) < 1e-10);
 assert.equal(A.expectedPointsFromWdl(null), null);
 
