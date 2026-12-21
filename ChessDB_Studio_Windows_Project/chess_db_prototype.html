@@ -6,6 +6,7 @@
   <title>ChessDB Studio — Stockfish 19 + Academia de Aperturas y Finales</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="analysis_core.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -459,6 +460,64 @@
                 <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden mt-1">
                   <div id="acc-black-bar" class="h-full bg-red-600 transition-all duration-300" style="width: 0%;"></div>
                 </div>
+              </div>
+            </div>
+
+            <div id="review-dashboard" class="space-y-2 border-t border-zinc-800 pt-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-zinc-300">Análisis de motor</p>
+                  <p id="review-engine-status" class="text-[10px] text-zinc-500">Importa una partida y ejecuta el análisis Stockfish.</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <select id="review-depth-select" class="rounded-md bg-black border border-zinc-700 px-2 py-1 text-[10px] text-white">
+                    <option value="10">Rápido · profundidad 10</option>
+                    <option value="14" selected>Equilibrado · profundidad 14</option>
+                    <option value="18">Profundo · profundidad 18</option>
+                  </select>
+                  <button id="btn-review-run" type="button" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-red-600 hover:bg-red-500 text-white">Analizar</button>
+                </div>
+              </div>
+              <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div id="review-progress-bar" class="h-full bg-red-500 transition-all" style="width:0%"></div>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5" id="review-phase-grid">
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                  <p class="text-[9px] text-zinc-500 uppercase">Apertura</p>
+                  <p id="phase-opening" class="text-[11px] font-bold text-white">—</p>
+                </div>
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                  <p class="text-[9px] text-zinc-500 uppercase">Medio juego</p>
+                  <p id="phase-middlegame" class="text-[11px] font-bold text-white">—</p>
+                </div>
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                  <p class="text-[9px] text-zinc-500 uppercase">Final</p>
+                  <p id="phase-endgame" class="text-[11px] font-bold text-white">—</p>
+                </div>
+              </div>
+              <div class="bg-black/80 rounded-lg border border-zinc-800 p-2 space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[9px] uppercase tracking-wider text-zinc-500">Ventaja durante la partida</span>
+                  <span class="text-[9px] text-zinc-500">Blancas ↑ · Negras ↓</span>
+                </div>
+                <svg id="review-eval-chart" viewBox="0 0 640 132" preserveAspectRatio="none" class="w-full h-24" role="img" aria-label="Gráfico de evaluación de la partida">
+                  <line x1="0" y1="66" x2="640" y2="66" stroke="#52525b" stroke-dasharray="5 5"/>
+                  <text x="8" y="12" fill="#a1a1aa" font-size="10">Ventaja blancas</text>
+                  <text x="8" y="126" fill="#a1a1aa" font-size="10">Ventaja negras</text>
+                </svg>
+              </div>
+              <div class="bg-black/70 rounded-lg border border-zinc-800 p-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span id="review-opening-name" class="text-[10px] font-semibold text-zinc-200">Apertura: —</span>
+                  <span id="review-opening-eco" class="text-[9px] text-zinc-500">ECO —</span>
+                </div>
+                <div id="review-critical-moves" class="mt-1 space-y-1 text-[10px] text-zinc-300">
+                  Los momentos críticos aparecerán después del análisis.
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span id="review-engine-meta" class="text-[9px] text-zinc-500">Motor y profundidad pendientes</span>
+                <button id="btn-review-revenge" type="button" disabled class="px-2 py-1 rounded-md bg-zinc-800 text-zinc-500 text-[9px] font-bold disabled:opacity-50">Practicar error</button>
               </div>
             </div>
 
@@ -2191,6 +2250,14 @@
         desc: 'Jugada excelente que mantiene la posición muy sólida.',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v8H4v-8h3zm0 0l4-7a2 2 0 0 1 3 1.7V10h4.5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.3 20H7"/></svg>`
       },
+      good: {
+        label: 'Buena',
+        short: '=',
+        color: '#60a5fa',
+        sqTint: 'rgba(96, 165, 250, 0.28)',
+        desc: 'Jugada sólida que conserva una posición razonable.',
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`
+      },
       book: {
         label: 'Movimiento de libro',
         short: '📖',
@@ -2262,136 +2329,263 @@
       return null;
     }
 
-    function classifyGameMoves(game, showFeedback = false) {
-      if (!game || !game.moves.length) return;
-      let st = parseFEN(game.startFen || START_FEN);
-      for (let i = 0; i < game.moves.length; i++) {
-        const m = game.moves[i];
-        const nextSt = parseFEN(m.fenAfter);
-        const moverColor = st.turn;
-        const beforeScore = evaluateBoard(st);
-        const afterScore = evaluateBoard(nextSt);
-        const evalCp = Math.round(afterScore);
-        m.evalCp = evalCp;
-
-        // 1. Checkmate overrides all
-        if (m.san.endsWith('#')) {
-          m.badge = 'checkmate';
-          m.reviewText = `¡${m.san} es jaque mate! Fin de la partida.`;
-          st = nextSt;
-          continue;
-        }
-        // 2. Respect explicit manual badge/NAG if set
-        const explicit = nagToBadgeKey(m.nag);
-        if (explicit) {
-          m.badge = explicit;
-          m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[explicit].desc}`;
-          st = nextSt;
-          continue;
-        }
-        // 3. First 6 plies from standard start -> Book Move
-        if (i < 6 && (!game.startFen || game.startFen === START_FEN)) {
-          m.badge = 'book';
-          m.reviewText = `${m.san} es movimiento de libro (teoría estándar de apertura).`;
-          st = nextSt;
-          continue;
-        }
-        // 4. Evaluate tactical delta from mover's perspective
-        const bestRes = searchLocalFallback(st, 1);
-        const bestScore = bestRes.score;
-        const loss = Math.max(0, moverColor === 'w' ? (bestScore - afterScore) : (afterScore - bestScore));
-        m.cpl = Math.round(loss);
-        if (loss <= 15) {
-          m.badge = 'best';
-          m.reviewText = `${m.san} es la mejor jugada de la posición.`;
-        } else if (loss <= 45) {
-          m.badge = 'excellent';
-          m.reviewText = `${m.san} es una jugada excelente que mantiene la armonía.`;
-        } else if (loss <= 100) {
-          m.badge = 'inaccuracy';
-          m.reviewText = `${m.san} es una imprecisión; ${bestRes.bestSan || 'otra línea'} era más precisa.`;
-        } else if (loss <= 220) {
-          m.badge = 'mistake';
-          m.reviewText = `${m.san} es un error que cede iniciativa (${bestRes.bestSan || 'otra opción'} era mejor).`;
-        } else {
-          m.badge = 'blunder';
-          m.reviewText = `${m.san} es un error grave que compromete la partida.`;
-        }
-        st = nextSt;
+    function whiteScoreFromUciInfo(info, fen) {
+      if (!info || info.error) return null;
+      let score = info.score_cp;
+      if (score === null || score === undefined) {
+        if (info.mate_in === null || info.mate_in === undefined) return null;
+        score = info.mate_in > 0 ? 10000 : -10000;
       }
-      // Compute Accuracy % (Chess.com-style exponential curve on avg centipawn loss) + Phase Diagnostics
-      const buildPlayerReport = (color) => {
-        const pMoves = [];
-        let cplSum = 0;
-        const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
-        const phaseErrs = { opening: [], middlegame: [], endgame: [] };
+      const turn = String(fen || "").trim().split(/\s+/)[1] || "w";
+      return turn === "w" ? Number(score) : -Number(score);
+    }
+
+    function sanFromReviewUci(fen, uci) {
+      if (!uci || uci === "(none)") return "";
+      try {
+        const state = parseFEN(fen);
+        const move = parseUCI(state, uci);
+        return move ? moveToSAN(state, move, generateLegalMoves(state)) : "";
+      } catch (e) {
+        return "";
+      }
+    }
+
+    async function classifyGameMoves(game, showFeedback = false) {
+      if (!game || !Array.isArray(game.moves) || !game.moves.length) return;
+      if (!window.ChessDBAnalysis) {
+        showToast("No se pudo cargar el módulo de análisis.");
+        return;
+      }
+      if (!sfController.ready) {
+        showToast("Stockfish todavía no está listo. Carga o activa el motor antes de analizar.");
+        const status = document.getElementById("review-engine-status");
+        if (status) status.textContent = "Stockfish no está disponible. Comprueba el motor UCI.";
+        return;
+      }
+
+      const status = document.getElementById("review-engine-status");
+      const progressBar = document.getElementById("review-progress-bar");
+      const runButton = document.getElementById("btn-review-run");
+      if (runButton) { runButton.disabled = true; runButton.textContent = "Analizando…"; }
+      if (status) status.textContent = "Preparando posiciones para Stockfish…";
+      if (progressBar) progressBar.style.width = "0%";
+
+      try {
+        const fens = [game.startFen || START_FEN, ...game.moves.map(move => move.fenAfter)];
+        const depthSelect = document.getElementById("review-depth-select");
+        const depth = depthSelect ? Number(depthSelect.value) : 14;
+        const positions = [];
+        const batchSize = sfController.nativeMode ? 6 : 1;
+
+        for (let offset = 0; offset < fens.length; offset += batchSize) {
+          const batch = fens.slice(offset, offset + batchSize);
+          let result;
+          if (sfController.nativeMode && window.pywebview && window.pywebview.api &&
+              typeof window.pywebview.api.analyze_positions === "function") {
+            result = await window.pywebview.api.analyze_positions(batch, depth);
+            if (!result || !result.ok) throw new Error(result && result.error ? result.error : "No se pudo analizar el lote de posiciones.");
+            positions.push(...(result.results || []));
+          } else {
+            for (let j = 0; j < batch.length; j++) {
+              positions.push(await sfController.analyzeReviewFen(batch[j], depth));
+            }
+          }
+          const pct = Math.min(100, Math.round((positions.length / fens.length) * 100));
+          if (progressBar) progressBar.style.width = pct + "%";
+          if (status) status.textContent = "Analizando posiciones " + positions.length + " de " + fens.length + " (" + pct + "%)…";
+        }
+
+        if (positions.length !== fens.length || positions.some(item => !item || item.error)) {
+          throw new Error("Stockfish no devolvió todas las evaluaciones. Repite el análisis.");
+        }
+
+        const rows = [];
+        const startTurn = String(fens[0]).trim().split(/\s+/)[1] || "w";
+        const bookPlyCount = window.ChessDBAnalysis.openingBookPlyCount(game);
         for (let i = 0; i < game.moves.length; i++) {
-          const isWhite = i % 2 === 0;
-          if ((color === 'w') !== isWhite) continue;
-          const mv = game.moves[i];
-          const b = mv.badge || 'excellent';
-          if (counts[b] !== undefined) counts[b]++;
-          const cpl = mv.cpl !== undefined ? mv.cpl : (b === 'blunder' ? 260 : b === 'mistake' ? 130 : b === 'inaccuracy' ? 60 : b === 'excellent' ? 15 : 0);
-          cplSum += cpl;
-          pMoves.push(mv);
-          if (b === 'blunder' || b === 'mistake' || b === 'inaccuracy') {
-            const moveNum = Math.floor(i / 2) + 1;
-            const label = `${moveNum}${isWhite ? '.' : '...'}${mv.san}`;
-            if (moveNum <= 10) phaseErrs.opening.push({ label, b });
-            else if (moveNum <= 25) phaseErrs.middlegame.push({ label, b });
-            else phaseErrs.endgame.push({ label, b });
+          const move = game.moves[i];
+          const moverColor = i % 2 === 0 ? startTurn : (startTurn === "w" ? "b" : "w");
+          const beforeWhite = whiteScoreFromUciInfo(positions[i], fens[i]);
+          const afterWhite = whiteScoreFromUciInfo(positions[i + 1], fens[i + 1]);
+          if (beforeWhite === null || afterWhite === null) {
+            throw new Error("Evaluación incompleta en la jugada " + (i + 1) + ".");
+          }
+          const moverSign = moverColor === "w" ? 1 : -1;
+          const beforePov = beforeWhite * moverSign;
+          const afterPov = afterWhite * moverSign;
+          const winBefore = window.ChessDBAnalysis.winPercent(beforePov);
+          const winAfter = window.ChessDBAnalysis.winPercent(afterPov);
+          const accuracy = window.ChessDBAnalysis.moveAccuracy(winBefore, winAfter);
+          const winLoss = Math.max(0, winBefore - winAfter);
+          const bestmove = positions[i].bestmove || "";
+          const bestSan = sanFromReviewUci(fens[i], bestmove);
+          const isBook = i < bookPlyCount;
+          const classification = window.ChessDBAnalysis.classifyMove(move, {
+            accuracy, winLoss, winBefore, winAfter, bestmove
+          }, isBook);
+
+          const explicit = nagToBadgeKey(move.nag);
+          const badge = explicit || classification.badge;
+          const tacticalBest = !!bestSan && (bestSan.includes("x") || /[+#]$/.test(bestSan));
+          const explanation = tacticalBest && !classification.isBest && winLoss >= 3
+            ? "La continuación del motor (" + bestSan + ") contenía una amenaza forzada de jaque o captura."
+            : classification.missedWin
+              ? "La jugada dejó escapar una posición prácticamente ganada."
+              : bestSan && !classification.isBest && winLoss >= 2
+                ? "La alternativa más precisa era " + bestSan + "."
+                : "";
+
+          move.cpl = Math.max(0, Math.round(beforePov - afterPov));
+          move.scoreBefore = beforeWhite;
+          move.scoreAfter = afterWhite;
+          move.winBefore = Math.round(winBefore * 100) / 100;
+          move.winAfter = Math.round(winAfter * 100) / 100;
+          move.winLoss = Math.round(winLoss * 100) / 100;
+          move.moveAccuracy = Math.round(accuracy * 10) / 10;
+          move.bestMoveUci = bestmove;
+          move.bestSan = bestSan;
+          move.analysisDepth = positions[i].depth || depth;
+          move.analysisNodes = positions[i].nodes || 0;
+          move.phase = window.ChessDBAnalysis.phaseOfFen(fens[i], i);
+          move.engineBadge = classification.badge;
+          move.badge = badge;
+          move.reviewText = explanation || (classification.isBest
+            ? "Stockfish confirma que has encontrado la mejor jugada."
+            : bestSan
+              ? "La alternativa principal era " + bestSan + ". Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria."
+              : "Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria.");
+
+          rows.push({
+            ply: i + 1,
+            color: moverColor,
+            san: move.san,
+            phase: move.phase,
+            scoreBefore: beforeWhite,
+            scoreAfter: afterWhite,
+            winBefore,
+            winAfter,
+            winLoss,
+            accuracy,
+            cpl: move.cpl,
+            bestmove,
+            bestSan,
+            badge,
+            explanation,
+            fenBefore: fens[i],
+            fenAfter: fens[i + 1],
+            missedWin: !!classification.missedWin
+          });
+        }
+
+        game.analysis = window.ChessDBAnalysis.summarize(rows, game);
+        game.report = {
+          w: game.analysis.w,
+          b: game.analysis.b
+        };
+        game.analysisEngine = {
+          name: sfController.nativeMode ? "Stockfish nativo" : "Stockfish WASM",
+          depth,
+          analyzedAt: new Date().toISOString(),
+          version: 2
+        };
+        game.analyzed = true;
+        game.analyzedAt = new Date().toLocaleDateString("es-ES");
+        saveGamesToStorage();
+        if (progressBar) progressBar.style.width = "100%";
+        if (status) status.textContent = "Análisis completado: " + rows.length + " jugadas evaluadas.";
+        if (showFeedback) {
+          appState.ply = 0;
+          renderAll();
+          showToast("Análisis Stockfish completado: Blancas " +
+            (game.report.w.accuracy === null ? "—" : game.report.w.accuracy + "%") +
+            " · Negras " + (game.report.b.accuracy === null ? "—" : game.report.b.accuracy + "%"));
+        }
+        return game.analysis;
+      } catch (error) {
+        if (status) status.textContent = "Análisis detenido: " + (error && error.message ? error.message : String(error));
+        showToast("No se pudo completar el análisis: " + (error && error.message ? error.message : "error de Stockfish"));
+        return null;
+      } finally {
+        if (runButton) { runButton.disabled = false; runButton.textContent = "Analizar"; }
+      }
+    }
+
+    function renderReviewDashboard(game) {
+      const analysis = game && game.analysis;
+      const phaseIds = ["opening", "middlegame", "endgame"];
+      const format = value => value && Number.isFinite(value.accuracy) ? value.accuracy.toFixed(1) + "%" : "—";
+      phaseIds.forEach(phase => {
+        const node = document.getElementById("phase-" + phase);
+        if (!node) return;
+        const w = analysis && analysis.w ? analysis.w.phases[phase] : null;
+        const b = analysis && analysis.b ? analysis.b.phases[phase] : null;
+        node.textContent = w || b ? "B " + format(w) + " · N " + format(b) : "—";
+      });
+
+      const openingName = document.getElementById("review-opening-name");
+      const openingEco = document.getElementById("review-opening-eco");
+      if (openingName) openingName.textContent = "Apertura: " + (analysis && analysis.opening ? analysis.opening.name : "—");
+      if (openingEco) openingEco.textContent = "ECO " + (analysis && analysis.opening ? analysis.opening.eco : "—");
+
+      const chart = document.getElementById("review-eval-chart");
+      if (chart) {
+        if (!analysis || !analysis.moves || !analysis.moves.length) {
+          chart.innerHTML = '<line x1="0" y1="66" x2="640" y2="66" stroke="#52525b" stroke-dasharray="5 5"/><text x="8" y="12" fill="#a1a1aa" font-size="10">Ventaja blancas</text><text x="8" y="126" fill="#a1a1aa" font-size="10">Ventaja negras</text>';
+        } else {
+          const rows = analysis.moves;
+          const points = rows.map((row, index) => {
+            const pct = window.ChessDBAnalysis.winPercent(row.scoreAfter);
+            const x = rows.length <= 1 ? 320 : 8 + (index / (rows.length - 1)) * 624;
+            const y = 110 - pct;
+            return x.toFixed(1) + "," + y.toFixed(1);
+          }).join(" ");
+          const markers = rows.filter(row => ["inaccuracy", "mistake", "blunder"].includes(row.badge)).map(row => {
+            const index = row.ply - 1;
+            const pct = window.ChessDBAnalysis.winPercent(row.scoreAfter);
+            const x = rows.length <= 1 ? 320 : 8 + (index / (rows.length - 1)) * 624;
+            const y = 110 - pct;
+            const radius = row.badge === "blunder" ? 5 : 3;
+            return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + radius + '" fill="' +
+              (row.badge === "blunder" ? "#ef4444" : "#f59e0b") + '" stroke="#09090b" stroke-width="1.5"><title>' +
+              row.ply + ". " + row.san + '</title></circle>';
+          }).join("");
+          chart.innerHTML = '<line x1="0" y1="60" x2="640" y2="60" stroke="#52525b" stroke-dasharray="5 5"/>' +
+            '<polyline points="' + points + '" fill="none" stroke="#f87171" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+            markers +
+            '<text x="8" y="12" fill="#a1a1aa" font-size="10">Ventaja blancas</text>' +
+            '<text x="8" y="126" fill="#a1a1aa" font-size="10">Ventaja negras</text>';
+        }
+      }
+
+      const criticalBox = document.getElementById("review-critical-moves");
+      const revenge = document.getElementById("btn-review-revenge");
+      if (criticalBox) {
+        const critical = analysis
+          ? [...(analysis.w.critical || []).map(item => ({...item, color:"Blancas"})),
+             ...(analysis.b.critical || []).map(item => ({...item, color:"Negras"}))]
+              .sort((a, b) => b.loss - a.loss).slice(0, 5)
+          : [];
+        if (!critical.length) {
+          criticalBox.textContent = analysis ? "No se detectaron errores importantes." : "Los momentos críticos aparecerán después del análisis.";
+          if (revenge) { revenge.disabled = true; revenge.dataset.ply = ""; }
+        } else {
+          criticalBox.innerHTML = critical.map(item =>
+            '<button type="button" data-review-ply="' + Number(item.ply) + '" class="w-full text-left flex items-center justify-between gap-2 py-1 border-b border-zinc-800 last:border-0 hover:text-white">' +
+            '<span class="truncate">' + item.color + " · " + Number(item.ply) + ". " + String(item.move).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])) +
+            (item.bestSan ? " · mejor: " + String(item.bestSan).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])) : "") +
+            '</span><span class="shrink-0 text-red-300 font-bold">−' + Number(item.loss).toFixed(1) + '</span></button>'
+          ).join("");
+          if (revenge) {
+            revenge.disabled = false;
+            revenge.dataset.ply = String(critical[0].ply);
           }
         }
-        const avgCpl = pMoves.length ? cplSum / pMoves.length : 0;
-        const rawAcc = pMoves.length ? (103.1668 * Math.exp(-0.04354 * (avgCpl / 3.2)) - 3.1669) : 100;
-        const accuracy = Math.max(12, Math.min(99.8, Math.round(rawAcc * 10) / 10));
-
-        // Build concrete Weakness + How to Improve plan
-        let weakness = '';
-        let plan = '';
-        let recLessonId = color === 'w' ? 'op_london' : 'op_carokann';
-        let recCat = 'openings';
-
-        if (counts.blunder > 0) {
-          const worstPhase = phaseErrs.opening.length >= phaseErrs.middlegame.length && phaseErrs.opening.length >= phaseErrs.endgame.length
-            ? 'la apertura' : (phaseErrs.endgame.length > phaseErrs.middlegame.length ? 'el final' : 'el medio juego');
-          const examples = [...phaseErrs.opening, ...phaseErrs.middlegame, ...phaseErrs.endgame].filter(x => x.b === 'blunder').slice(0, 3).map(x => x.label).join(', ');
-          weakness = `Cometiste ${counts.blunder} ${counts.blunder === 1 ? 'error grave' : 'errores graves'} (${examples || 'jugadas críticas'}), concentrados en ${worstPhase}.`;
-          plan = worstPhase === 'la apertura'
-            ? 'Antes de atacar, prioriza desarrollar piezas menores, controlar el centro y enrocar. Practica las variantes paso a paso en la Academia.'
-            : worstPhase === 'el final'
-            ? 'En finales cada tiempo cuenta: activa tu rey primero y aplica la regla de oposición y torres activas. Repasa los finales clave en la Academia.'
-            : 'Antes de soltar una pieza, haz el chequeo táctico de 3 pasos: ¿qué amenaza mi rival?, ¿dejo alguna pieza sin defensa?, ¿hay jaques o capturas forzadas?';
-          if (worstPhase === 'el final') { recLessonId = 'end_opposition'; recCat = 'endgames'; }
-        } else if (counts.mistake > 0) {
-          const ex = [...phaseErrs.opening, ...phaseErrs.middlegame, ...phaseErrs.endgame].filter(x => x.b === 'mistake').slice(0, 3).map(x => x.label).join(', ');
-          weakness = `Hubo ${counts.mistake} ${counts.mistake === 1 ? 'error' : 'errores'} posicionales/tácticos (${ex}) que cedieron iniciativa.`;
-          plan = 'Evita jugadas pasivas: compara siempre 2 candidatas con la barra de Stockfish 19 y verifica si puedes mejorar tu pieza menos activa.';
-        } else if (counts.inaccuracy > 0) {
-          weakness = `Partida muy sólida (${accuracy}%), con solo ${counts.inaccuracy} ${counts.inaccuracy === 1 ? 'imprecisión menor' : 'imprecisiones menores'}.`;
-          plan = 'Para subir al siguiente nivel, revisa las imprecisiones con Stockfish 19 a profundidad 18 y estudia los planes típicos de tu apertura en la Academia.';
-        } else {
-          weakness = `¡Excelente partida (${accuracy}% de precisión)! Sin errores graves ni imprecisiones notables.`;
-          plan = 'Sigue afinando tu repertorio probando el modo Práctica Activa en nuevas variantes de la Academia o analizando finales de torres (Lucena y Philidor).';
-          recLessonId = 'end_lucena'; recCat = 'endgames';
-        }
-
-        return { accuracy, counts, weakness, plan, recLessonId, recCat };
-      };
-
-      game.analyzed = true;
-      game.analyzedAt = new Date().toLocaleDateString('es-ES');
-      game.report = {
-        w: buildPlayerReport('w'),
-        b: buildPlayerReport('b')
-      };
-
-      saveGamesToStorage();
-
-      if (showFeedback) {
-        renderAll();
-        showToast(`Análisis guardado: Blancas ${game.report.w.accuracy}% • Negras ${game.report.b.accuracy}%`);
       }
+      const meta = document.getElementById("review-engine-meta");
+      if (meta) meta.textContent = game && game.analysisEngine
+        ? game.analysisEngine.name + " · profundidad " + game.analysisEngine.depth + " · " + analysis.analyzedMoves + " jugadas"
+        : "Motor y profundidad pendientes";
     }
 
     const STORAGE_KEY_GAMES = 'chessdb_studio_saved_games_v1';
