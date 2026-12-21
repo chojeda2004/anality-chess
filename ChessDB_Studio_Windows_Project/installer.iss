@@ -28,7 +28,7 @@ VersionInfoProductName=ChessDB Studio
 VersionInfoDescription=ChessDB Studio chess analysis application
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
