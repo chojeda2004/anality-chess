@@ -3413,9 +3413,21 @@
         }
       }
       const meta = document.getElementById("review-engine-meta");
-      if (meta) meta.textContent = analysis && game && game.analysisEngine
-        ? game.analysisEngine.name + " · profundidad " + game.analysisEngine.depth + " · " + analysis.analyzedMoves + " jugadas"
-        : (game && game.analysisInProgress ? "Stockfish está analizando la partida…" : "Esperando análisis de Stockfish");
+      if (meta) {
+        if (analysis && game && game.analysisEngine) {
+          const whiteElo = game.analysisEngine.whiteElo;
+          const blackElo = game.analysisEngine.blackElo;
+          const ratingLabel = Number.isInteger(whiteElo) && Number.isInteger(blackElo)
+            ? " · Elo " + whiteElo + "/" + blackElo
+            : " · Elo neutral";
+          meta.textContent = game.analysisEngine.name + " · profundidad " +
+            game.analysisEngine.depth + ratingLabel + " · " + analysis.analyzedMoves + " jugadas";
+        } else {
+          meta.textContent = game && game.analysisInProgress
+            ? "Stockfish está analizando la partida…"
+            : "Esperando análisis de Stockfish";
+        }
+      }
       const diagnostics = document.getElementById("review-diagnostics");
       if (diagnostics) {
         const w = analysis && analysis.w ? analysis.w : null;
