@@ -3659,6 +3659,7 @@
           if (saved.sourceGameId && appState.games.some(game => game.id === saved.sourceGameId)) appState.activeGameId = saved.sourceGameId;
           appState.ply = saved.basePly;
           appState.exploration = null;
+          setEngineEnabled(!!saved.previousEngineOn, false);
         }
         appState.academyExploration = null;
       }
@@ -4093,7 +4094,12 @@
 
     function renderStoredBestMoveArrow(state) {
       if (appState.appMode === 'academy') {
-        renderArrow(null);
+        if (appState.engineOn) return;
+        if (appState.academyMode === 'practice' && appState.practiceHintMove && !appState.academyExploration) {
+          renderArrow(appState.practiceHintMove, 'rgba(250, 204, 21, 0.9)');
+        } else {
+          renderArrow(null);
+        }
         return;
       }
       if (appState.engineOn) return;
@@ -4287,6 +4293,12 @@
         header.className = 'flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-200';
         header.textContent = 'LÍNEA DE PRUEBA · EL PGN ORIGINAL NO SE MODIFICA';
         panel.appendChild(header);
+        const returnButton = document.createElement('button');
+        returnButton.type = 'button';
+        returnButton.className = 'px-2 py-1 rounded-md bg-emerald-800 hover:bg-emerald-700 text-[10px] font-bold text-white transition';
+        returnButton.textContent = 'Volver al PGN original';
+        returnButton.addEventListener('click', () => exitAnalysisExploration());
+        panel.appendChild(returnButton);
         const line = document.createElement('div');
         line.className = 'flex flex-wrap gap-1';
         if (!appState.exploration.moves.length) {
