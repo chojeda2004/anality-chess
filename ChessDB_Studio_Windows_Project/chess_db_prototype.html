@@ -2103,6 +2103,14 @@
     // =========================================================================
     // 5. PGN PARSER & BUILT-IN SAMPLE DATABASE
     // =========================================================================
+    function parseClockSeconds(value) {
+      const parts = String(value || "").trim().split(":").map(Number);
+      if (!parts.length || parts.some(part => !Number.isFinite(part))) return null;
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      return parts[0];
+    }
+
     function parsePGNText(rawText) {
       const games = [];
       const blocks = rawText.trim().split(/\n\s*\n(?=\s*\[)/);
@@ -2140,7 +2148,11 @@
         const moves = [];
         for (const t of tokens) {
           if (t.type === 'comment') {
-            if (moves.length > 0) moves[moves.length - 1].comment = (moves[moves.length - 1].comment ? moves[moves.length - 1].comment + ' ' : '') + t.value;
+            if (moves.length > 0) {
+              moves[moves.length - 1].comment = (moves[moves.length - 1].comment ? moves[moves.length - 1].comment + ' ' : '') + t.value;
+              const clockMatch = t.value.match(/\\[%clk\\s+([^\\]]+)\\]/i);
+              if (clockMatch) moves[moves.length - 1].clockSeconds = parseClockSeconds(clockMatch[1]);
+            }
           } else if (t.type === 'move') {
             const nagMatch = t.value.match(/([!?]{1,2})$/);
             const nag = nagMatch ? nagMatch[1] : '';
@@ -2162,6 +2174,7 @@
           event: headers.Event || 'Partida importada', site: headers.Site || '—',
           date: headers.Date || '2026', eco: headers.ECO || '—',
           opening: headers.Opening || 'Apertura personalizada', result: headers.Result || '*',
+          timeControl: headers.TimeControl || '',
           startFen, moves
         });
       }
