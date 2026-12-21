@@ -4757,15 +4757,17 @@
       const state = getCurrentBoardState();
       const san = moveToSAN(state, move, generateLegalMoves(state));
 
-      // ACADEMY MODE HANDLING
+      // ACADEMY MODE: once the taught line is complete, allow a free continuation.
       if (appState.appMode === 'academy') {
-        const lesson = getActiveLesson();
-        if (appState.lessonStep >= appState.lessonMoves.length) {
-          showToast('Lección completada. Puedes reiniciarla o elegir otra.');
-          appState.selectedSq = null;
-          renderBoard(state);
+        if (appState.academyExploration) {
+          appendAcademyExplorationMove(state, move, san);
           return;
         }
+        if (appState.lessonStep >= appState.lessonMoves.length) {
+          if (beginAcademyExploration(true)) appendAcademyExplorationMove(state, move, san);
+          return;
+        }
+        const lesson = getActiveLesson();
         const expected = appState.lessonMoves[appState.lessonStep];
         const isMatch = move.fromR === expected.fromR && move.fromC === expected.fromC && move.toR === expected.toR && move.toC === expected.toC && (move.promo || null) === (expected.promo || null);
 
@@ -4832,27 +4834,12 @@
         }
       }
 
-      // Protect imported games: an alternative move automatically starts a
-      // temporary analysis branch instead of truncating or overwriting the PGN.
+      // Protect imported games: any non-PGN move starts a separate analysis branch.
       const sourceGame = getActiveGame();
       if (!appState.exploration && sourceGame && sourceGame.moves.length > 0) {
         const recordedNext = sourceGame.moves[appState.ply];
         const isRecordedContinuation = !!recordedNext && recordedNext.san === san;
-        if (!isRecordedContinuation) {
-          appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
-          appState.analysisArrowFen = null;
-          appState.analysisArrowMoves = [];
-          appState.lastEngineResult = null;
-          if (sfController.ready) {
-            appState.engineOn = true;
-            const engineToggle = document.getElementById('btn-toggle-engine');
-            if (engineToggle) {
-              engineToggle.textContent = 'Activo';
-              engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition';
-            }
-          }
-          showToast('Jugada alternativa: se abrió una línea de prueba. El PGN original permanece intacto.');
-        }
+        if (!isRecordedContinuation) startAnalysisExploration();
       }
 
       // DATABASE MODE: sandbox lines are kept separately from the imported PGN.
