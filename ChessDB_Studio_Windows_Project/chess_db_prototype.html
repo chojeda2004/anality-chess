@@ -2364,11 +2364,11 @@
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.5" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="15" fill="#ffffff">!!</text></svg>`
       },
       great: {
-        label: 'Gran jugada',
+        label: 'Genial',
         short: '!',
         color: '#5c8bb0',
         sqTint: 'rgba(92, 139, 176, 0.42)',
-        desc: 'Gran jugada que encuentra la única continuación fuerte.',
+        desc: 'Jugada crítica que cambia el curso de la partida o encuentra un recurso de salvación.',
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.5" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="16" fill="#ffffff">!</text></svg>`
       },
       best: {
@@ -2384,7 +2384,7 @@
         short: '👍',
         color: '#96bc4b',
         sqTint: 'rgba(150, 188, 75, 0.32)',
-        desc: 'Jugada excelente que mantiene la posición muy sólida.',
+        desc: 'Pérdida de hasta 0.02 puntos esperados (PE).',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v8H4v-8h3zm0 0l4-7a2 2 0 0 1 3 1.7V10h4.5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.3 20H7"/></svg>`
       },
       good: {
@@ -2392,7 +2392,7 @@
         short: '=',
         color: '#60a5fa',
         sqTint: 'rgba(96, 165, 250, 0.28)',
-        desc: 'Jugada sólida que conserva una posición razonable.',
+        desc: 'Pérdida de 0.02 a 0.05 puntos esperados (PE).',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`
       },
       book: {
@@ -2403,12 +2403,29 @@
         desc: 'Jugada teórica estándar de apertura.',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h7a3 3 0 0 1 3 3v11a2 2 0 0 0-2-2H2V5z"/><path d="M22 5h-7a3 3 0 0 0-3 3v11a2 2 0 0 1 2-2h8V5z"/></svg>`
       },
+
+      tricky: {
+        label: 'Astuta',
+        short: '!?',
+        color: '#8b5cf6',
+        sqTint: 'rgba(139, 92, 246, 0.38)',
+        desc: 'Jugada buena o imprecisa que crea una amenaza táctica poco común y difícil de responder.',
+        svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.2" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="13.5" fill="#ffffff">!?</text></svg>`
+      },
+      miss: {
+        label: 'Omisión',
+        short: '✕',
+        color: '#ef4444',
+        sqTint: 'rgba(239, 68, 68, 0.42)',
+        desc: 'El rival dejó escapar una oportunidad y no aprovechaste para alcanzar una posición ganadora.',
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`
+      },
       inaccuracy: {
         label: 'Imprecisión',
         short: '?!',
         color: '#f0c15c',
         sqTint: 'rgba(240, 193, 92, 0.38)',
-        desc: 'Imprecisión leve; había una continuación más precisa.',
+        desc: 'Pérdida de 0.05 a 0.10 puntos esperados (PE).',
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.2" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="13.5" fill="#18181b">?!</text></svg>`
       },
       mistake: {
@@ -2416,7 +2433,7 @@
         short: '?',
         color: '#e58f2a',
         sqTint: 'rgba(229, 143, 42, 0.42)',
-        desc: 'Error que cede ventaja importante al rival.',
+        desc: 'Pérdida de 0.10 a 0.20 puntos esperados (PE).',
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.5" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="16" fill="#ffffff">?</text></svg>`
       },
       blunder: {
@@ -2424,7 +2441,7 @@
         short: '??',
         color: '#ca3431',
         sqTint: 'rgba(202, 52, 49, 0.48)',
-        desc: 'Error grave que empeora drásticamente la posición o permite táctica.',
+        desc: 'Pérdida de 0.20 puntos esperados (PE) o más.',
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.5" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="14" fill="#ffffff">??</text></svg>`
       },
       checkmate: {
@@ -2459,7 +2476,8 @@
       if (nag === '★') return 'best';
       if (nag === '👍') return 'excellent';
       if (nag === '📖') return 'book';
-      if (nag === '?!' || nag === '!?') return 'inaccuracy';
+      if (nag === '?!') return 'inaccuracy';
+      if (nag === '!?') return 'tricky';
       if (nag === '?') return 'mistake';
       if (nag === '??') return 'blunder';
       if (nag === '🏳️') return 'resign';
