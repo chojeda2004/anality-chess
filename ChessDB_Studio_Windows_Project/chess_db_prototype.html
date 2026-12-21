@@ -2845,9 +2845,8 @@
     async function analyzeCurrentVariations() {
       const game = getActiveGame();
       if (!game) return;
-      const fen = appState.exploration
-        ? toFEN(getCurrentBoardState())
-        : toFEN(getGameBoardAtPly(game, Math.max(0, appState.ply - 1)));
+      // Compare candidate moves from the position currently visible on the board.
+      const fen = toFEN(getCurrentBoardState());
       if (!fen) {
         showToast("No se pudo obtener la posición para analizar.");
         return;
