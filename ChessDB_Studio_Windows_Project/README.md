@@ -71,3 +71,18 @@ Las precisiones por apertura, medio juego y final siguen siendo estimaciones: se
 Al importar un PGN o seleccionar una partida guardada, el programa programa automáticamente su análisis. Si Stockfish todavía está iniciando, la partida queda en espera y el análisis comienza en cuanto el motor esté listo. El resultado actualiza el informe, la gráfica de ventaja, las estadísticas por fase y la barra vertical de evaluación, incluso cuando el motor de análisis está pausado.
 
 Las tarjetas de apertura, medio juego y final muestran por separado el porcentaje de precisión de blancas y negras con sus nombres. Los marcadores de la gráfica de ventaja son interactivos: al seleccionarlos, el tablero salta a esa jugada.
+
+
+## Separación entre Analizador y Academia
+
+### Base & Análisis
+El panel de revisión PGN conserva las categorías de jugada (Brillante, Genial, Astuta, Libro, Mejor, Excelente, Bueno, Imprecisión, Error, Omisión y Error grave), los resúmenes de precisión y las estadísticas por jugador. Las insignias no se muestran en la notación ni en el tablero de la Academia.
+
+Las jugadas alternativas del Analizador se guardan en una línea temporal separada del PGN. El botón **Volver al PGN** restaura la partida seleccionada y la jugada exacta donde se inició la variante, y recupera el estado previo del motor.
+
+### Academia de Aperturas y Finales
+El panel del Tutor incluye un laboratorio de Stockfish 19 con estado del motor, evaluación, mejor jugada y variante principal. Se puede activar o pausar Stockfish sin salir de la lección.
+
+Al completar la línea teórica o práctica, se habilita **Explorar continuación**. En esa posición el usuario puede mover piezas de ambos bandos mediante movimientos legales, recorrer la variante y pedir al motor una respuesta para cada posición. Si se intenta una jugada distinta después de completar la línea, la exploración libre se inicia automáticamente.
+
+**Volver a la línea de apertura** descarta la variante temporal y regresa a la posición final de la línea estudiada. Cambiar de lección o regresar a Base & Análisis también cierra la rama de exploración de Academia.
