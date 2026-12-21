@@ -269,7 +269,7 @@
 
     // Expected-points limits from Classification V2. Tiny WDL rounding noise is
     // treated as zero; all other boundaries are the public 0.02/0.05/0.10/0.20.
-    if (loss <= 0.0005) return { badge: "best", expectedPointsLoss: loss, isBest };
+    if (loss <= 0.0005 && isBest) return { badge: "best", expectedPointsLoss: loss, isBest };
     if (loss <= 0.02) return { badge: "excellent", expectedPointsLoss: loss, isBest };
     if (loss <= 0.05) return { badge: "good", expectedPointsLoss: loss, isBest };
     if (loss <= 0.10) return { badge: "inaccuracy", expectedPointsLoss: loss, isBest };
