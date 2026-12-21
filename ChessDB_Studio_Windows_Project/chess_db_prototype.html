@@ -1219,17 +1219,27 @@
       reviewSequence: 0,
       init() {
         const isDesktopContainer = !!window.pywebview || location.protocol === 'file:';
+        window.addEventListener('pywebviewready', () => this.initNative(), { once: true });
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
           return;
         }
         if (isDesktopContainer) {
-          window.addEventListener('pywebviewready', () => this.initNative(), { once: true });
           const status = document.getElementById('engine-backend-status');
-          if (status) status.textContent = 'Motor nativo en espera. Actívalo cuando lo necesites.';
+          if (status) status.textContent = 'Conectando con el motor nativo…';
+          // If pywebview does not expose its bridge, fall back instead of waiting forever.
+          setTimeout(() => {
+            if (!this.nativeMode && !this.ready && !this.worker) this.initWasm();
+          }, 2500);
           return;
         }
-        window.addEventListener('pywebviewready', () => this.initNative(), { once: true });
+        this.initWasm();
+      },
+      initWasm() {
+        if (this.nativeMode || this.ready || this.worker) return;
+        this.failed = false;
+        this.supportsWdl = false;
+        this.supportsMultiPv = false;
         try {
           const code = `
             self.Module = {
@@ -1245,10 +1255,9 @@
           this.worker.onmessage = (e) => this.handleMessage(typeof e.data === 'string' ? e.data : '');
           this.worker.onerror = () => this.markFailed();
           this.worker.postMessage('uci');
-          // Timeout fallback if WASM fails to respond within 9 seconds
           setTimeout(() => {
-            if (!this.ready && !this.failed) this.markFailed();
-          }, 9000);
+            if (!this.ready && !this.failed && !this.nativeMode) this.markFailed();
+          }, 15000);
         } catch (err) {
           this.markFailed();
         }
@@ -1263,45 +1272,65 @@
       },
       handleMessage(line) {
         if (!line) return;
+        if (line.startsWith('option name UCI_ShowWDL')) this.supportsWdl = true;
+        if (line.startsWith('option name MultiPV')) this.supportsMultiPv = true;
+
         if (this.reviewPending) {
           if (line.startsWith('info ')) {
-            const depthM = line.match(/depth (\d+)/);
-            const nodesM = line.match(/nodes (\d+)/);
-            const timeM = line.match(/time (\d+)/);
-            const cpM = line.match(/score cp (-?\d+)/);
-            const mateM = line.match(/score mate (-?\d+)/);
-            const pvM = line.match(/\bpv (.+)$/);
-            if (depthM) this.reviewPending.lastInfo.depth = parseInt(depthM[1], 10);
-            if (nodesM) this.reviewPending.lastInfo.nodes = parseInt(nodesM[1], 10);
-            if (timeM) this.reviewPending.lastInfo.time_ms = parseInt(timeM[1], 10);
-            if (mateM) { this.reviewPending.lastInfo.mate_in = parseInt(mateM[1], 10); this.reviewPending.lastInfo.score_cp = null; }
-            else if (cpM) { this.reviewPending.lastInfo.score_cp = parseInt(cpM[1], 10); this.reviewPending.lastInfo.mate_in = null; }
-            if (pvM) this.reviewPending.lastInfo.pv = pvM[1].trim().split(/\s+/);
+            const laneMatch = line.match(/\\bmultipv (\\d+)/);
+            const lane = laneMatch ? parseInt(laneMatch[1], 10) : 1;
+            const target = lane === 1 ? this.reviewPending.lastInfo : this.reviewPending.lastInfo.second_best;
+            const depthM = line.match(/depth (\\d+)/);
+            const nodesM = line.match(/nodes (\\d+)/);
+            const timeM = line.match(/time (\\d+)/);
+            const cpM = line.match(/score cp (-?\\d+)/);
+            const mateM = line.match(/score mate (-?\\d+)/);
+            const wdlM = line.match(/\\bwdl (\\d+) (\\d+) (\\d+)/);
+            const pvM = line.match(/\\bpv (.+)$/);
+            if (depthM) target.depth = parseInt(depthM[1], 10);
+            if (nodesM && lane === 1) this.reviewPending.lastInfo.nodes = parseInt(nodesM[1], 10);
+            if (timeM && lane === 1) this.reviewPending.lastInfo.time_ms = parseInt(timeM[1], 10);
+            if (mateM) { target.mate_in = parseInt(mateM[1], 10); target.score_cp = null; }
+            else if (cpM) { target.score_cp = parseInt(cpM[1], 10); target.mate_in = null; }
+            if (wdlM) target.wdl = {
+              win: parseInt(wdlM[1], 10),
+              draw: parseInt(wdlM[2], 10),
+              loss: parseInt(wdlM[3], 10),
+              scale: 1000
+            };
+            if (pvM) target.pv = pvM[1].trim().split(/\\s+/);
           } else if (line.startsWith('bestmove ')) {
             const pending = this.reviewPending;
             this.reviewPending = null;
             clearTimeout(pending.timer);
-            const parts = line.split(/\s+/);
+            const parts = line.split(/\\s+/);
             pending.resolve({ ...pending.lastInfo, bestmove: parts[1] || null });
             return;
           }
         }
+
         if (line === 'uciok') {
+          // Enable expected-points (WDL) and second-line data when available.
+          if (this.supportsWdl) this.worker.postMessage('setoption name UCI_ShowWDL value true');
+          if (this.supportsMultiPv) this.worker.postMessage('setoption name MultiPV value 2');
           this.worker.postMessage('isready');
         } else if (line === 'readyok') {
           this.ready = true;
           const stEl = document.getElementById('engine-backend-status');
           if (stEl) stEl.textContent = 'Stockfish 19 WASM (NNUE) listo en tu navegador';
           const reviewStatus = document.getElementById('review-engine-status');
-          if (reviewStatus) reviewStatus.textContent = 'Stockfish WASM listo. Importa una partida y pulsa Analizar.';
+          if (reviewStatus) reviewStatus.textContent = 'Stockfish WASM listo. El análisis se iniciará automáticamente.';
           renderEngine(getCurrentBoardState());
+          queueSelectedGameAnalysis();
         } else if (line.startsWith('info ') && line.includes(' pv ')) {
+          const liveLane = line.match(/\\bmultipv (\\d+)/);
+          if (liveLane && Number(liveLane[1]) > 1) return;
           if (!this.currentState) return;
-          const depthM = line.match(/depth (\d+)/);
-          const nodesM = line.match(/nodes (\d+)/);
-          const timeM = line.match(/time (\d+)/);
-          const cpM = line.match(/score cp (-?\d+)/);
-          const mateM = line.match(/score mate (-?\d+)/);
+          const depthM = line.match(/depth (\\d+)/);
+          const nodesM = line.match(/nodes (\\d+)/);
+          const timeM = line.match(/time (\\d+)/);
+          const cpM = line.match(/score cp (-?\\d+)/);
+          const mateM = line.match(/score mate (-?\\d+)/);
           const pvM = line.match(/ pv (.+)$/);
           if (!pvM) return;
 
@@ -1315,7 +1344,7 @@
             scoreCp = parseInt(cpM[1], 10) * sign;
           }
 
-          const uciMoves = pvM[1].trim().split(/\s+/).slice(0, 8);
+          const uciMoves = pvM[1].trim().split(/\\s+/).slice(0, 8);
           const pvSan = [];
           let cur = st;
           let firstMoveObj = null;
@@ -1340,7 +1369,7 @@
         }
       },
       async initNative() {
-        if (this.nativeMode) return;
+        if (!window.pywebview || !window.pywebview.api || this.nativeMode) return;
         this.nativeMode = true;
         if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
         const stEl = document.getElementById('engine-backend-status');
@@ -1353,24 +1382,29 @@
             this.ready = !!(info && info.ready);
             if (this.ready) {
               if (stEl) stEl.textContent = `${info.engine_name || 'Stockfish 19'} Nativo (.exe) listo`;
-              if (reviewStatus) reviewStatus.textContent = 'Stockfish nativo listo. Importa una partida y pulsa Analizar.';
+              if (reviewStatus) reviewStatus.textContent = 'Stockfish nativo listo. El análisis se iniciará automáticamente.';
               renderEngine(getCurrentBoardState());
+              queueSelectedGameAnalysis();
               return;
             }
             if (attempt < 30) {
               setTimeout(() => pollEngine(attempt + 1), 500);
               return;
             }
-            if (stEl) stEl.textContent = 'Stockfish no pudo iniciarse. Revisa startup.log o carga otro motor UCI.';
-            if (reviewStatus) reviewStatus.textContent = 'No se pudo iniciar Stockfish. Consulta %LOCALAPPDATA%\\ChessDB Studio\\startup.log.';
+            if (stEl) stEl.textContent = 'El motor nativo no inició. Activando Stockfish WASM…';
+            if (reviewStatus) reviewStatus.textContent = 'El motor nativo no respondió; se intentará el motor WASM.';
+            this.nativeMode = false;
+            this.initWasm();
             renderEngine(getCurrentBoardState());
           } catch (e) {
             this.ready = false;
             if (attempt < 30) {
               setTimeout(() => pollEngine(attempt + 1), 500);
             } else {
-              if (stEl) stEl.textContent = 'No se pudo conectar con el motor nativo.';
-              if (reviewStatus) reviewStatus.textContent = 'Revisa startup.log para conocer el error de inicio.';
+              if (stEl) stEl.textContent = 'No se pudo conectar con el motor nativo. Activando WASM…';
+              if (reviewStatus) reviewStatus.textContent = 'Se intentará iniciar el motor WASM del navegador.';
+              this.nativeMode = false;
+              this.initWasm();
             }
           }
         };
@@ -1431,7 +1465,10 @@
             resolve,
             reject,
             timer,
-            lastInfo: { depth: 0, nodes: 0, time_ms: 0, score_cp: null, mate_in: null, pv: [] }
+            lastInfo: {
+              depth: 0, nodes: 0, time_ms: 0, score_cp: null, mate_in: null, wdl: null, pv: [],
+              second_best: { depth: 0, score_cp: null, mate_in: null, wdl: null, pv: [] }
+            }
           };
           this.worker.postMessage('stop');
           this.worker.postMessage('position fen ' + fen);
