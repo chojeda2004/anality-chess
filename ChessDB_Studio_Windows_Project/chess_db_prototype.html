@@ -2462,15 +2462,17 @@
           const moverSign = moverColor === "w" ? 1 : -1;
           const beforePov = beforeWhite * moverSign;
           const afterPov = afterWhite * moverSign;
-          const winBefore = window.ChessDBAnalysis.winPercent(beforePov);
-          const winAfter = window.ChessDBAnalysis.winPercent(afterPov);
-          const accuracy = window.ChessDBAnalysis.moveAccuracy(winBefore, winAfter);
-          const winLoss = Math.max(0, winBefore - winAfter);
+          const winBeforePlayer = window.ChessDBAnalysis.winPercent(beforePov);
+          const winAfterPlayer = window.ChessDBAnalysis.winPercent(afterPov);
+          const winBeforeWhite = window.ChessDBAnalysis.winPercent(beforeWhite);
+          const winAfterWhite = window.ChessDBAnalysis.winPercent(afterWhite);
+          const accuracy = window.ChessDBAnalysis.moveAccuracy(winBeforePlayer, winAfterPlayer);
+          const winLoss = Math.max(0, winBeforePlayer - winAfterPlayer);
           const bestmove = positions[i].bestmove || "";
           const bestSan = sanFromReviewUci(fens[i], bestmove);
           const isBook = i < bookPlyCount;
           const classification = window.ChessDBAnalysis.classifyMove(move, {
-            accuracy, winLoss, winBefore, winAfter, bestmove
+            accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer, bestmove
           }, isBook);
 
           const explicit = nagToBadgeKey(move.nag);
@@ -2485,10 +2487,11 @@
                 : "";
 
           move.cpl = Math.max(0, Math.round(beforePov - afterPov));
+          move.evalCp = afterWhite;
           move.scoreBefore = beforeWhite;
           move.scoreAfter = afterWhite;
-          move.winBefore = Math.round(winBefore * 100) / 100;
-          move.winAfter = Math.round(winAfter * 100) / 100;
+          move.winBefore = Math.round(winBeforePlayer * 100) / 100;
+          move.winAfter = Math.round(winAfterPlayer * 100) / 100;
           move.winLoss = Math.round(winLoss * 100) / 100;
           move.moveAccuracy = Math.round(accuracy * 10) / 10;
           move.bestMoveUci = bestmove;
@@ -2511,8 +2514,10 @@
             phase: move.phase,
             scoreBefore: beforeWhite,
             scoreAfter: afterWhite,
-            winBefore,
-            winAfter,
+            winBefore: winBeforeWhite,
+            winAfter: winAfterWhite,
+            winBeforePlayer,
+            winAfterPlayer,
             winLoss,
             accuracy,
             cpl: move.cpl,
@@ -4055,9 +4060,15 @@
       const ply = Number(button.dataset.ply);
       if (!Number.isInteger(ply) || ply < 1) return;
       appState.ply = ply - 1;
+      appState.engineOn = false;
+      const engineToggle = document.getElementById('btn-toggle-engine');
+      if (engineToggle) {
+        engineToggle.textContent = 'Pausado';
+        engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition';
+      }
       setAppMode('db');
       renderAll();
-      showToast('Reto: encuentra una jugada mejor antes de consultar Stockfish.');
+      showToast('Reto: encuentra una jugada mejor. Puedes activar Stockfish cuando quieras comprobarla.');
     });
 
     document.querySelectorAll('.nag-btn').forEach(btn => {
