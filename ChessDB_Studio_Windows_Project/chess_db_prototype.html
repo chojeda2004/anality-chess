@@ -604,12 +604,15 @@
             <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Etiquetar jugada (Estilo Chess.com)</span>
             <div class="flex flex-wrap items-center gap-1" id="nag-buttons">
               <button type="button" data-nag="!!" data-badge="brilliant" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#1bada6]/20 hover:bg-[#1bada6] text-[#2dd4bf] hover:text-white border border-[#1bada6]/50 transition" title="Brillante">!!</button>
-              <button type="button" data-nag="!" data-badge="great" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#5c8bb0]/20 hover:bg-[#5c8bb0] text-sky-300 hover:text-white border border-[#5c8bb0]/50 transition" title="Gran jugada">!</button>
-              <button type="button" data-nag="★" data-badge="best" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#81b64c]/20 hover:bg-[#81b64c] text-lime-300 hover:text-white border border-[#81b64c]/50 transition" title="Mejor jugada">★</button>
+              <button type="button" data-nag="!" data-badge="great" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#5c8bb0]/20 hover:bg-[#5c8bb0] text-sky-300 hover:text-white border border-[#5c8bb0]/50 transition" title="Genial">!</button>
+              <button type="button" data-nag="!?" data-badge="tricky" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-violet-500/20 hover:bg-violet-500 text-violet-300 hover:text-white border border-violet-500/50 transition" title="Astuta">!?</button>
+              <button type="button" data-nag="📖" data-badge="book" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#a88865]/20 hover:bg-[#a88865] text-amber-200 hover:text-white border border-[#a88865]/50 transition" title="Libro">📖</button>
+              <button type="button" data-nag="★" data-badge="best" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#81b64c]/20 hover:bg-[#81b64c] text-lime-300 hover:text-white border border-[#81b64c]/50 transition" title="Mejor">★</button>
               <button type="button" data-nag="👍" data-badge="excellent" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#96bc4b]/20 hover:bg-[#96bc4b] text-green-300 hover:text-white border border-[#96bc4b]/50 transition" title="Excelente">👍</button>
-              <button type="button" data-nag="📖" data-badge="book" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#a88865]/20 hover:bg-[#a88865] text-amber-200 hover:text-white border border-[#a88865]/50 transition" title="Movimiento de libro">📖</button>
+              <button type="button" data-nag="GOOD" data-badge="good" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-white border border-sky-500/50 transition" title="Bueno">✓</button>
               <button type="button" data-nag="?!" data-badge="inaccuracy" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#f0c15c]/20 hover:bg-[#f0c15c] text-yellow-300 hover:text-black border border-[#f0c15c]/50 transition" title="Imprecisión">?!</button>
               <button type="button" data-nag="?" data-badge="mistake" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#e58f2a]/20 hover:bg-[#e58f2a] text-orange-300 hover:text-white border border-[#e58f2a]/50 transition" title="Error">?</button>
+              <button type="button" data-nag="MISS" data-badge="miss" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-red-500/20 hover:bg-red-500 text-red-300 hover:text-white border border-red-500/50 transition" title="Omisión">✕</button>
               <button type="button" data-nag="??" data-badge="blunder" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#ca3431]/20 hover:bg-[#ca3431] text-red-400 hover:text-white border border-[#ca3431]/50 transition" title="Error grave">??</button>
               <button type="button" data-nag="🏳️" data-badge="resign" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-zinc-800 hover:bg-zinc-600 text-white border border-zinc-600 transition" title="Abandono de partida">🏳️</button>
               <button type="button" data-nag="" data-badge="" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-mono-code bg-zinc-900 hover:bg-zinc-800 text-zinc-400 border border-zinc-700" title="Quitar símbolo">×</button>
@@ -2473,12 +2476,14 @@
     function nagToBadgeKey(nag) {
       if (nag === '!!') return 'brilliant';
       if (nag === '!') return 'great';
+      if (nag === '!?') return 'tricky';
+      if (nag === '📖') return 'book';
       if (nag === '★') return 'best';
       if (nag === '👍') return 'excellent';
-      if (nag === '📖') return 'book';
+      if (nag === 'GOOD') return 'good';
       if (nag === '?!') return 'inaccuracy';
-      if (nag === '!?') return 'tricky';
       if (nag === '?') return 'mistake';
+      if (nag === 'MISS') return 'miss';
       if (nag === '??') return 'blunder';
       if (nag === '🏳️') return 'resign';
       return null;
@@ -3125,7 +3130,7 @@
             '<button type="button" data-review-ply="' + Number(item.ply) + '" class="w-full text-left flex items-center justify-between gap-2 py-1 border-b border-zinc-800 last:border-0 hover:text-white">' +
             '<span class="truncate">' + item.color + " · " + Number(item.ply) + ". " + String(item.move).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])) +
             (item.bestSan ? " · mejor: " + String(item.bestSan).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])) : "") +
-            '</span><span class="shrink-0 text-red-300 font-bold">−' + Number(item.loss).toFixed(1) + '</span></button>'
+            '</span><span class="shrink-0 text-red-300 font-bold">−' + Number(item.loss).toFixed(2) + ' PE</span></button>'
           ).join("");
           if (revenge) {
             revenge.disabled = false;
@@ -3357,7 +3362,7 @@
       if (!button) return;
       const label = button.querySelector('span');
       const active = appState.appMode === 'db' && !!appState.exploration;
-      if (label) label.textContent = active ? 'Volver a partida' : 'Probar jugadas';
+      if (label) label.textContent = active ? 'Volver al PGN' : 'Probar jugadas';
       button.title = active
         ? 'Descartar la línea de prueba y volver al PGN original'
         : 'Probar jugadas sin modificar el PGN original';
