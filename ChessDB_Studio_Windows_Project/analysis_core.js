@@ -245,14 +245,30 @@
       !!bestMoveIsTactical;
   }
 
-  function expectedPointsFromWdl(wdl) {
+  function expectedPointsFromWdl(wdl, ratingDiff = 0) {
     if (!wdl) return null;
     const win = Number(Array.isArray(wdl) ? wdl[0] : wdl.win);
     const draw = Number(Array.isArray(wdl) ? wdl[1] : wdl.draw);
     const loss = Number(Array.isArray(wdl) ? wdl[2] : wdl.loss);
     const total = win + draw + loss;
     if (![win, draw, loss].every(Number.isFinite) || total <= 0) return null;
-    return clamp((win + draw * 0.5) / total, 0, 1);
+
+    const drawShare = draw / total;
+    const decisiveShare = (win + loss) / total;
+    if (decisiveShare <= 0) return 0.5;
+
+    // Rating-adjusted approximation: preserve Stockfish's draw rate and adjust
+    // the win/loss odds of decisive games by the two players' Elo difference.
+    // Chess.com confirms that its Expected Points model uses player rating and
+    // engine evaluation, but does not publish its conversion formula.
+    const safeWin = Math.max(win, 0.5);
+    const safeLoss = Math.max(loss, 0.5);
+    const baseLogOdds = Math.log(safeWin / safeLoss);
+    const eloDiff = clamp(Number(ratingDiff) || 0, -1200, 1200);
+    const adjustedLogOdds = baseLogOdds + Math.log(10) * eloDiff / 400;
+    const adjustedDecisiveWin = 1 / (1 + Math.exp(-adjustedLogOdds));
+
+    return clamp(drawShare * 0.5 + decisiveShare * adjustedDecisiveWin, 0, 1);
   }
 
   function classifyMove(move, analysis, isBook) {
@@ -348,8 +364,8 @@
 
   function summarize(rows, game) {
     return {
-      version: 4,
-      method: "Lichess-style Win% accuracy + Stockfish WDL expected-points move classification",
+      version: 5,
+      method: "Lichess-style Win% accuracy + rating-adjusted Stockfish WDL expected-points approximation",
       engine: "Stockfish (UCI)",
       opening: detectOpening(game),
       bookPlyCount: openingBookPlyCount(game),
