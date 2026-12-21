@@ -609,7 +609,7 @@
 
         <!-- Annotation & Comment Editor -->
         <div class="border-t border-red-900/40 p-3 bg-black/60 space-y-2">
-          <div class="space-y-1.5">
+          <div id="move-label-tools" class="space-y-1.5">
             <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Etiquetar jugada (Estilo Chess.com)</span>
             <div class="flex flex-wrap items-center gap-1" id="nag-buttons">
               <button type="button" data-nag="!!" data-badge="brilliant" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#1bada6]/20 hover:bg-[#1bada6] text-[#2dd4bf] hover:text-white border border-[#1bada6]/50 transition" title="Brillante">!!</button>
@@ -4143,6 +4143,8 @@
         ? (academyLine ? appState.academyExploration.cursor : appState.lessonStep)
         : (appState.exploration ? appState.exploration.basePly : appState.ply);
       const container = document.getElementById('move-list');
+      const labelTools = document.getElementById('move-label-tools');
+      if (labelTools) labelTools.classList.toggle('hidden', isAc);
       document.getElementById('fen-input').value = toFEN(state);
 
       // Update Chess.com Review Coach Card
