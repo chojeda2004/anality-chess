@@ -37,3 +37,11 @@ El workflow de GitHub Actions genera dos descargas:
 Se recomienda el instalador. Se instala para el usuario actual en `%LOCALAPPDATA%\\Programs\\ChessDB Studio`, crea un acceso en el menú Inicio, permite crear un acceso directo en el escritorio y añade una opción normal de desinstalación desde Configuración de Windows. No requiere privilegios de administrador.
 
 La aplicación inicia con el motor pausado para no saturar la interfaz durante la carga. Stockfish se activa desde la pestaña de motor cuando se necesita analizar.
+
+## Revisión de partidas v3
+
+La revisión incorpora precisión Win% inspirada en la implementación pública de Lichess (incluido el alineamiento de ventanas de volatilidad), precisión por fase calculada por separado para cada tramo estimado, clasificación de sacrificios brillantes y grandes jugadas, flechas para la mejor continuación y comparación MultiPV.
+
+El analizador permite crear una línea de prueba sobre el tablero: las jugadas alternativas se almacenan temporalmente y no sobrescriben el PGN importado. El botón **Volver a partida** descarta esa línea. La clasificación brillante es una aproximación transparente a los criterios públicos de Chess.com (sacrificio bueno, casi mejor jugada, posición no mala después y no completamente ganada antes); no es una réplica de su clasificador privado ni usa su ajuste por Elo.
+
+Las fases se estiman a partir del material, desarrollo y derechos de enroque; no son divisiones oficiales de Lichess. Por ello, los porcentajes por fase deben interpretarse como estimaciones del analizador.
