@@ -323,6 +323,7 @@ class EngineAPI:
 
             try:
                 self._write("stop")
+                self._write("setoption name MultiPV value 2")
                 self._write("isready")
                 self._wait_ready(15)
 
@@ -344,11 +345,15 @@ class EngineAPI:
                         "wdl": None,
                         "pv": [],
                         "bestmove": None,
+                        "second_best": {"score_cp": None, "mate_in": None, "wdl": None, "pv": [], "depth": 0},
                     }
 
                     while True:
                         line = self._readline(180)
                         if line.startswith("info "):
+                            mp = re.search(r"\bmultipv (\d+)", line)
+                            lane = int(mp.group(1)) if mp else 1
+                            target = info if lane == 1 else info["second_best"]
                             dm = re.search(r"\bdepth (\d+)", line)
                             nm = re.search(r"\bnodes (\d+)", line)
                             tm = re.search(r"\btime (\d+)", line)
@@ -357,26 +362,28 @@ class EngineAPI:
                             wdl = re.search(r"\bwdl (\d+) (\d+) (\d+)", line)
                             pv = re.search(r"\bpv (.+)$", line)
                             if dm:
-                                info["depth"] = int(dm.group(1))
-                            if nm:
+                                target["depth"] = int(dm.group(1))
+                                if lane == 1:
+                                    info["depth"] = int(dm.group(1))
+                            if nm and lane == 1:
                                 info["nodes"] = int(nm.group(1))
-                            if tm:
+                            if tm and lane == 1:
                                 info["time_ms"] = int(tm.group(1))
                             if mt:
-                                info["mate_in"] = int(mt.group(1))
-                                info["score_cp"] = None
+                                target["mate_in"] = int(mt.group(1))
+                                target["score_cp"] = None
                             elif cp:
-                                info["score_cp"] = int(cp.group(1))
-                                info["mate_in"] = None
+                                target["score_cp"] = int(cp.group(1))
+                                target["mate_in"] = None
                             if wdl:
-                                info["wdl"] = {
+                                target["wdl"] = {
                                     "win": int(wdl.group(1)),
                                     "draw": int(wdl.group(2)),
                                     "loss": int(wdl.group(3)),
                                     "scale": 1000,
                                 }
                             if pv:
-                                info["pv"] = pv.group(1).split()
+                                target["pv"] = pv.group(1).split()
                         elif line.startswith("bestmove "):
                             parts = line.split()
                             info["bestmove"] = parts[1] if len(parts) > 1 else None
@@ -389,6 +396,13 @@ class EngineAPI:
             except Exception as exc:
                 logging.exception("Batch Stockfish analysis failed")
                 return {"ok": False, "error": str(exc), "results": results}
+            finally:
+                try:
+                    self._write("setoption name MultiPV value 1")
+                    self._write("isready")
+                    self._wait_ready(15)
+                except Exception:
+                    logging.exception("Could not restore Stockfish MultiPV after review batch")
 
         return {
             "ok": True,
