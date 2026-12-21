@@ -43,13 +43,23 @@
     const moves = rows || [];
     if (!moves.length) return null;
     const positionWins = [moves[0].winBefore, ...moves.map(move => move.winAfter)];
-    const windowSize = Math.min(positionWins.length, clamp(Math.floor(moves.length / 10), 2, 8));
+    const windowSize = clamp(Math.floor(moves.length / 10), 2, 8);
+    // Mirror Lichess's window alignment: repeat the opening window (windowSize - 2)
+    // times, then append each sliding window. This creates one weight per move.
+    const repeatedOpeningWindows = Array.from(
+      { length: Math.max(0, Math.min(windowSize, positionWins.length) - 2) },
+      () => positionWins.slice(0, windowSize)
+    );
+    const slidingWindows = [];
+    for (let start = 0; start + windowSize <= positionWins.length; start++) {
+      slidingWindows.push(positionWins.slice(start, start + windowSize));
+    }
+    const windows = repeatedOpeningWindows.concat(slidingWindows);
     const playerItems = [];
 
     moves.forEach((move, index) => {
       if (move.color !== color || !predicate(move)) return;
-      const start = clamp(index - (windowSize - 2), 0, Math.max(0, positionWins.length - windowSize));
-      const volatility = standardDeviation(positionWins.slice(start, start + windowSize));
+      const volatility = standardDeviation(windows[index] || positionWins);
       const weight = clamp(volatility, 0.5, 12);
       playerItems.push({ value: move.accuracy, weight });
     });
