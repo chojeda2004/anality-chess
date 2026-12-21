@@ -52,6 +52,7 @@ class EngineAPI:
         self.lock = threading.RLock()
         self.engine_path = None
         self.engine_name = "Stockfish 19"
+        self.supports_wdl = False
         self.window = None
         self.autoload_thread = None
 
@@ -178,6 +179,7 @@ class EngineAPI:
 
                 self._write("uci")
                 deadline = time.monotonic() + 15
+                self.supports_wdl = False
                 while True:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
@@ -185,11 +187,15 @@ class EngineAPI:
                     line = self._readline(remaining)
                     if line.startswith("id name "):
                         self.engine_name = line[len("id name "):].strip()
+                    elif line.startswith("option name UCI_ShowWDL"):
+                        self.supports_wdl = True
                     elif line.strip() == "uciok":
                         break
 
                 self._write("setoption name Threads value 2")
                 self._write("setoption name Hash value 64")
+                if self.supports_wdl:
+                    self._write("setoption name UCI_ShowWDL value true")
                 self._write("isready")
                 self._wait_ready(15)
 
@@ -237,6 +243,7 @@ class EngineAPI:
                     "time_ms": 0,
                     "score_cp": None,
                     "mate_in": None,
+                    "wdl": None,
                     "pv": [],
                     "bestmove": None,
                     "engine_name": self.engine_name,
@@ -250,6 +257,7 @@ class EngineAPI:
                         tm = re.search(r"\btime (\d+)", line)
                         cp = re.search(r"\bscore cp (-?\d+)", line)
                         mt = re.search(r"\bscore mate (-?\d+)", line)
+                        wdl = re.search(r"\bwdl (\d+) (\d+) (\d+)", line)
                         pv = re.search(r"\bpv (.+)$", line)
                         if dm:
                             last_info["depth"] = int(dm.group(1))
@@ -263,6 +271,13 @@ class EngineAPI:
                         elif cp:
                             last_info["score_cp"] = int(cp.group(1))
                             last_info["mate_in"] = None
+                        if wdl:
+                            last_info["wdl"] = {
+                                "win": int(wdl.group(1)),
+                                "draw": int(wdl.group(2)),
+                                "loss": int(wdl.group(3)),
+                                "scale": 1000,
+                            }
                         if pv:
                             last_info["pv"] = pv.group(1).strip().split()
                     elif line.startswith("bestmove "):
@@ -326,6 +341,7 @@ class EngineAPI:
                         "time_ms": 0,
                         "score_cp": None,
                         "mate_in": None,
+                        "wdl": None,
                         "pv": [],
                         "bestmove": None,
                     }
@@ -338,6 +354,7 @@ class EngineAPI:
                             tm = re.search(r"\btime (\d+)", line)
                             cp = re.search(r"\bscore cp (-?\d+)", line)
                             mt = re.search(r"\bscore mate (-?\d+)", line)
+                            wdl = re.search(r"\bwdl (\d+) (\d+) (\d+)", line)
                             pv = re.search(r"\bpv (.+)$", line)
                             if dm:
                                 info["depth"] = int(dm.group(1))
@@ -351,6 +368,13 @@ class EngineAPI:
                             elif cp:
                                 info["score_cp"] = int(cp.group(1))
                                 info["mate_in"] = None
+                            if wdl:
+                                info["wdl"] = {
+                                    "win": int(wdl.group(1)),
+                                    "draw": int(wdl.group(2)),
+                                    "loss": int(wdl.group(3)),
+                                    "scale": 1000,
+                                }
                             if pv:
                                 info["pv"] = pv.group(1).split()
                         elif line.startswith("bestmove "):
@@ -410,6 +434,7 @@ class EngineAPI:
                         mp = re.search(r"\bmultipv (\d+)", line)
                         cp = re.search(r"\bscore cp (-?\d+)", line)
                         mt = re.search(r"\bscore mate (-?\d+)", line)
+                        wdl = re.search(r"\bwdl (\d+) (\d+) (\d+)", line)
                         pv = re.search(r"\bpv (.+)$", line)
                         dm = re.search(r"\bdepth (\d+)", line)
                         idx = int(mp.group(1)) if mp else 1
@@ -422,6 +447,13 @@ class EngineAPI:
                         elif mt:
                             item["mate_in"] = int(mt.group(1))
                             item["score_cp"] = None
+                        if wdl:
+                            item["wdl"] = {
+                                "win": int(wdl.group(1)),
+                                "draw": int(wdl.group(2)),
+                                "loss": int(wdl.group(3)),
+                                "scale": 1000,
+                            }
                         if pv:
                             item["pv"] = pv.group(1).split()
                         if dm:
