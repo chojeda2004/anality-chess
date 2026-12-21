@@ -2398,6 +2398,20 @@
         return "";
       }
     }
+    
+    function variationSanFromReviewUci(fen, uciMoves) {
+      const line = [];
+      try {
+        let state = parseFEN(fen);
+        for (const uci of (uciMoves || []).slice(0, 10)) {
+          const move = parseUCI(state, uci);
+          if (!move) break;
+          line.push(moveToSAN(state, move, generateLegalMoves(state)));
+          state = applyMoveRaw(state, move);
+        }
+      } catch (e) {}
+      return line;
+    }
 
     async function classifyGameMoves(game, showFeedback = false) {
       if (!game || !Array.isArray(game.moves) || !game.moves.length) return;
@@ -2470,6 +2484,7 @@
           const winLoss = Math.max(0, winBeforePlayer - winAfterPlayer);
           const bestmove = positions[i].bestmove || "";
           const bestSan = sanFromReviewUci(fens[i], bestmove);
+          const bestVariation = variationSanFromReviewUci(fens[i], positions[i].pv || []);
           const isBook = i < bookPlyCount;
           const classification = window.ChessDBAnalysis.classifyMove(move, {
             accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer, bestmove
@@ -2496,6 +2511,7 @@
           move.moveAccuracy = Math.round(accuracy * 10) / 10;
           move.bestMoveUci = bestmove;
           move.bestSan = bestSan;
+          move.bestVariation = bestVariation;
           move.analysisDepth = positions[i].depth || depth;
           move.analysisNodes = positions[i].nodes || 0;
           move.phase = window.ChessDBAnalysis.phaseOfFen(fens[i], i);
@@ -2523,6 +2539,8 @@
             cpl: move.cpl,
             bestmove,
             bestSan,
+            bestVariation,
+            tactical: tacticalBest && !classification.isBest,
             badge,
             explanation,
             fenBefore: fens[i],
