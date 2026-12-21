@@ -4211,31 +4211,78 @@
       if (labelTools) labelTools.classList.toggle('hidden', isAc);
       document.getElementById('fen-input').value = toFEN(state);
 
-      // Update Chess.com Review Coach Card
+      // Keep the move list and its explanation in separate, independently scrollable columns.
+      const explanationPanel = document.getElementById('review-explanation-panel');
+      const explanationEmpty = document.getElementById('review-explanation-empty');
       const card = document.getElementById('review-coach-card');
+      if (explanationPanel) explanationPanel.classList.toggle('hidden', isAc);
+      container.classList.toggle('sm:col-span-2', isAc);
+
       const reviewMove = !isAc && appState.exploration && appState.exploration.cursor > 0
         ? appState.exploration.moves[appState.exploration.cursor - 1]
         : (!isAc && curPly > 0 ? moves[curPly - 1] : null);
       if (reviewMove) {
         const cm = reviewMove;
-        const bKey = cm.badge || nagToBadgeKey(cm.nag) || (cm.san.endsWith('#') ? 'checkmate' : 'excellent');
-        const b = MOVE_BADGES[bKey] || MOVE_BADGES.excellent;
+        const bKey = cm.engineBadge || cm.badge || nagToBadgeKey(cm.nag) ||
+          (cm.san && cm.san.endsWith('#') ? 'checkmate' : null);
+        const b = bKey ? MOVE_BADGES[bKey] : null;
         card.classList.remove('hidden');
+        if (explanationEmpty) explanationEmpty.classList.add('hidden');
+
         const iconEl = document.getElementById('review-badge-icon');
-        iconEl.style.background = b.color;
-        iconEl.innerHTML = b.svg;
-        document.getElementById('review-move-title').textContent = `${cm.san} — ${b.label}`;
-        document.getElementById('review-move-desc').textContent = cm.comment || cm.reviewText || b.desc;
+        iconEl.style.background = b ? b.color : '#3f3f46';
+        iconEl.innerHTML = b ? b.svg : '<span class="text-white">?</span>';
+        document.getElementById('review-move-title').textContent =
+          `${Math.ceil(Math.max(1, curPly) / 2)}. ${cm.san} — ${b ? b.label : (appState.exploration ? 'Variante temporal' : 'Sin clasificar')}`;
+
+        const guide = document.getElementById('review-category-guide');
+        if (guide) guide.textContent = b
+          ? (MOVE_BADGE_GUIDES[bKey] || b.desc)
+          : (appState.exploration
+            ? 'Esta jugada pertenece a una variante de prueba. Se analiza la posición con Stockfish, pero no se clasifica como jugada de la partida original.'
+            : 'Esta jugada todavía no tiene una etiqueta del análisis. Pulsa Reanalizar para que Stockfish evalúe la partida y calcule su clasificación.');
+
+        const specificReason = cm.reviewText || cm.explanation || cm.comment ||
+          (b ? b.desc : 'No hay una explicación específica para esta jugada.');
+        document.getElementById('review-move-desc').textContent = specificReason;
+
+        const peBefore = Number(cm.expectedPointsBefore);
+        const peAfter = Number(cm.expectedPointsAfter);
+        const peLoss = Number(cm.expectedPointsLoss);
+        document.getElementById('review-eval-pill').textContent = Number.isFinite(peLoss)
+          ? '−' + peLoss.toFixed(3) + ' PE'
+          : (cm.evalCp !== undefined ? ((cm.evalCp >= 0 ? '+' : '') + (cm.evalCp / 100).toFixed(2)) : '—');
+
+        const peDetail = document.getElementById('review-pe-detail');
+        if (peDetail) peDetail.textContent = Number.isFinite(peBefore) && Number.isFinite(peAfter)
+          ? peBefore.toFixed(3) + ' → ' + peAfter.toFixed(3) + (Number.isFinite(peLoss) ? ' (−' + peLoss.toFixed(3) + ')' : '')
+          : 'No disponible';
+
+        const accuracyDetail = document.getElementById('review-accuracy-detail');
+        if (accuracyDetail) accuracyDetail.textContent = Number.isFinite(Number(cm.moveAccuracy))
+          ? Number(cm.moveAccuracy).toFixed(1) + '%'
+          : 'No disponible';
+
+        const bestDetail = document.getElementById('review-best-detail');
+        if (bestDetail) bestDetail.textContent = cm.bestSan || cm.bestMoveSan || 'No hay alternativa guardada';
+
         const variationList = document.getElementById('review-variation-list');
         if (variationList) variationList.textContent = cm.bestVariation && cm.bestVariation.length
           ? 'Línea principal: ' + cm.bestVariation.join(' ')
-          : '';
+          : (cm.bestSan ? 'La mejor respuesta indicada por Stockfish es ' + cm.bestSan + '.' : '');
+
         const variationButton = document.getElementById('btn-review-variations');
-        if (variationButton) variationButton.dataset.ply = String(curPly);
-        const ev = cm.evalCp !== undefined ? ((cm.evalCp >= 0 ? '+' : '') + (cm.evalCp / 100).toFixed(2)) : '0.00';
-        document.getElementById('review-eval-pill').textContent = cm.san.endsWith('#') ? '#' : ev;
+        if (variationButton) {
+          variationButton.dataset.ply = String(curPly);
+          variationButton.disabled = !!appState.exploration;
+          variationButton.classList.toggle('opacity-40', !!appState.exploration);
+          variationButton.title = appState.exploration
+            ? 'Las variantes de revisión se calculan sobre las jugadas PGN originales.'
+            : 'Comparar tres continuaciones desde la posición seleccionada';
+        }
       } else {
         card.classList.add('hidden');
+        if (explanationEmpty) explanationEmpty.classList.remove('hidden');
       }
 
       // Render Accuracy % & Improvement Coach
@@ -4342,7 +4389,12 @@
         });
 
         const activeBtn = container.querySelector(`[data-ply="${curPly}"]`);
-        if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+        if (activeBtn) {
+          const itemRect = activeBtn.getBoundingClientRect();
+          const listRect = container.getBoundingClientRect();
+          if (itemRect.top < listRect.top) container.scrollTop -= listRect.top - itemRect.top;
+          else if (itemRect.bottom > listRect.bottom) container.scrollTop += itemRect.bottom - listRect.bottom;
+        }
       }
 
       if (isAc && appState.academyExploration) {
@@ -5520,6 +5572,19 @@
       } else {
         banner.classList.add('hidden');
       }
+    });
+
+    // Expand the full game report only when requested; the move list remains visible.
+    document.getElementById('btn-toggle-review-dashboard').addEventListener('click', () => {
+      const details = document.getElementById('review-report-details');
+      const button = document.getElementById('btn-toggle-review-dashboard');
+      const label = document.getElementById('label-toggle-review-dashboard');
+      const icon = document.getElementById('icon-toggle-review-dashboard');
+      const expanded = details.classList.toggle('hidden') === false;
+      button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      label.textContent = expanded ? 'Ocultar resumen completo' : 'Mostrar resumen completo del análisis';
+      icon.setAttribute('data-lucide', expanded ? 'chevron-up' : 'chevron-down');
+      lucide.createIcons({ nodes: [button] });
     });
 
     // Improvement Coach toggles
