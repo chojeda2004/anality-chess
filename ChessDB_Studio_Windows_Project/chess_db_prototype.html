@@ -3080,6 +3080,8 @@
       activeGameId: null,
       ply: 0,
       exploration: null,
+      analysisArrowFen: null,
+      analysisArrowMoves: [],
       flipped: false,
       selectedSq: null,
       searchQuery: '',
@@ -3365,6 +3367,10 @@
           stopAutoplay();
           appState.activeGameId = row.dataset.gameId;
           appState.ply = 0;
+          appState.exploration = null;
+          appState.analysisArrowFen = null;
+          appState.analysisArrowMoves = [];
+          appState.lastEngineResult = null;
           appState.selectedSq = null;
           renderAll();
         });
@@ -3377,7 +3383,13 @@
           const id = btn.dataset.deleteId;
           appState.games = appState.games.filter(g => g.id !== id);
           saveGamesToStorage();
-          if (appState.activeGameId === id) { appState.activeGameId = appState.games[0].id; appState.ply = 0; }
+          if (appState.activeGameId === id) {
+            appState.activeGameId = appState.games[0].id;
+            appState.ply = 0;
+            appState.exploration = null;
+            appState.analysisArrowFen = null;
+            appState.analysisArrowMoves = [];
+          }
           renderAll();
           showToast('Partida eliminada de la base.');
         });
@@ -3663,7 +3675,17 @@
     }
 
     function renderStoredBestMoveArrow(state) {
-      if (appState.appMode === 'academy' || appState.engineOn || appState.exploration) return;
+      if (appState.appMode === 'academy') return;
+      const currentFen = toFEN(state);
+      if (appState.analysisArrowFen === currentFen && appState.analysisArrowMoves.length) {
+        renderArrowSet(appState.analysisArrowMoves);
+        return;
+      }
+      if (appState.analysisArrowFen && appState.analysisArrowFen !== currentFen) {
+        appState.analysisArrowFen = null;
+        appState.analysisArrowMoves = [];
+      }
+      if (appState.engineOn || appState.exploration) return;
       const game = getActiveGame();
       const row = game && game.analysis && game.analysis.version === 2 &&
         game.analysis.moves ? game.analysis.moves[appState.ply] : null;
@@ -4643,7 +4665,12 @@
       };
       appState.games.unshift(newGame);
       appState.activeGameId = newGame.id;
-      appState.ply = 0; appState.selectedSq = null;
+      appState.ply = 0;
+      appState.exploration = null;
+      appState.analysisArrowFen = null;
+      appState.analysisArrowMoves = [];
+      appState.lastEngineResult = null;
+      appState.selectedSq = null;
       renderAll();
       showToast('Nueva partida creada.');
     });
@@ -4667,6 +4694,9 @@
       if (!button) return;
       const ply = Number(button.dataset.reviewPly);
       if (!Number.isInteger(ply) || ply < 1) return;
+      appState.exploration = null;
+      appState.analysisArrowFen = null;
+      appState.analysisArrowMoves = [];
       appState.ply = ply - 1;
       setAppMode('db');
       renderAll();
@@ -4758,6 +4788,10 @@
       appState.games = [...parsed, ...appState.games];
       appState.activeGameId = parsed[0].id;
       appState.ply = 0;
+      appState.exploration = null;
+      appState.analysisArrowFen = null;
+      appState.analysisArrowMoves = [];
+      appState.lastEngineResult = null;
       saveGamesToStorage();
       document.getElementById('pgn-textarea').value = '';
       document.getElementById('import-white-name').value = '';
