@@ -1168,6 +1168,8 @@
       currentState: null,
       nativeMode: false,
       nativeReqSeq: 0,
+      reviewPending: null,
+      reviewSequence: 0,
       init() {
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
@@ -1207,6 +1209,29 @@
       },
       handleMessage(line) {
         if (!line) return;
+        if (this.reviewPending) {
+          if (line.startsWith('info ')) {
+            const depthM = line.match(/depth (\\d+)/);
+            const nodesM = line.match(/nodes (\\d+)/);
+            const timeM = line.match(/time (\\d+)/);
+            const cpM = line.match(/score cp (-?\\d+)/);
+            const mateM = line.match(/score mate (-?\\d+)/);
+            const pvM = line.match(/\\bpv (.+)$/);
+            if (depthM) this.reviewPending.lastInfo.depth = parseInt(depthM[1], 10);
+            if (nodesM) this.reviewPending.lastInfo.nodes = parseInt(nodesM[1], 10);
+            if (timeM) this.reviewPending.lastInfo.time_ms = parseInt(timeM[1], 10);
+            if (mateM) { this.reviewPending.lastInfo.mate_in = parseInt(mateM[1], 10); this.reviewPending.lastInfo.score_cp = null; }
+            else if (cpM) { this.reviewPending.lastInfo.score_cp = parseInt(cpM[1], 10); this.reviewPending.lastInfo.mate_in = null; }
+            if (pvM) this.reviewPending.lastInfo.pv = pvM[1].trim().split(/\\s+/);
+          } else if (line.startsWith('bestmove ')) {
+            const pending = this.reviewPending;
+            this.reviewPending = null;
+            clearTimeout(pending.timer);
+            const parts = line.split(/\\s+/);
+            pending.resolve({ ...pending.lastInfo, bestmove: parts[1] || null });
+            return;
+          }
+        }
         if (line === 'uciok') {
           this.worker.postMessage('isready');
         } else if (line === 'readyok') {
@@ -1310,6 +1335,29 @@
         this.worker.postMessage('position fen ' + toFEN(state));
         this.worker.postMessage('go depth ' + depth);
         return true;
+      },
+      async analyzeReviewFen(fen, depth) {
+        if (!this.ready || !this.worker || this.nativeMode) throw new Error('Stockfish WASM no está disponible.');
+        if (this.reviewPending) throw new Error('Ya existe un análisis en curso.');
+        const sequence = ++this.reviewSequence;
+        return await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            if (this.reviewPending && this.reviewPending.sequence === sequence) {
+              this.reviewPending = null;
+              reject(new Error('Stockfish superó el tiempo límite en una posición.'));
+            }
+          }, 120000);
+          this.reviewPending = {
+            sequence,
+            resolve,
+            reject,
+            timer,
+            lastInfo: { depth: 0, nodes: 0, time_ms: 0, score_cp: null, mate_in: null, pv: [] }
+          };
+          this.worker.postMessage('stop');
+          this.worker.postMessage('position fen ' + fen);
+          this.worker.postMessage('go depth ' + depth);
+        });
       },
       stop() {
         if (this.worker && this.ready) this.worker.postMessage('stop');
