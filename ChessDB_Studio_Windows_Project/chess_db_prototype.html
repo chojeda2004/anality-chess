@@ -426,7 +426,7 @@
             </span>
             <button id="btn-review-game" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1">
               <i data-lucide="scan-search" class="w-3 h-3"></i>
-              <span>Auto-clasificar</span>
+              <span>Reanalizar</span>
             </button>
           </div>
           <div id="review-coach-card" class="hidden rounded-xl bg-[#16161c] border border-zinc-800 p-2.5 space-y-1">
@@ -467,6 +467,7 @@
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div>
                   <p class="text-[10px] font-bold uppercase tracking-wider text-zinc-300">Análisis de motor</p>
+                  <p class="text-[9px] text-zinc-500">Las fases se estiman por material y desarrollo de piezas.</p>
                   <p id="review-engine-status" class="text-[10px] text-zinc-500">Importa una partida y ejecuta el análisis Stockfish.</p>
                 </div>
                 <div class="flex items-center gap-1.5">
@@ -483,15 +484,15 @@
               </div>
               <div class="grid grid-cols-3 gap-1.5" id="review-phase-grid">
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
-                  <p class="text-[9px] text-zinc-500 uppercase">Apertura</p>
+                  <p class="text-[9px] text-zinc-500 uppercase">Apertura estimada</p>
                   <p id="phase-opening" class="text-[11px] font-bold text-white">—</p>
                 </div>
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
-                  <p class="text-[9px] text-zinc-500 uppercase">Medio juego</p>
+                  <p class="text-[9px] text-zinc-500 uppercase">Medio juego estimado</p>
                   <p id="phase-middlegame" class="text-[11px] font-bold text-white">—</p>
                 </div>
                 <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
-                  <p class="text-[9px] text-zinc-500 uppercase">Final</p>
+                  <p class="text-[9px] text-zinc-500 uppercase">Final estimado</p>
                   <p id="phase-endgame" class="text-[11px] font-bold text-white">—</p>
                 </div>
               </div>
@@ -1240,6 +1241,8 @@
           this.ready = true;
           const stEl = document.getElementById('engine-backend-status');
           if (stEl) stEl.textContent = 'Stockfish 19 WASM (NNUE) listo en tu navegador';
+          const reviewStatus = document.getElementById('review-engine-status');
+          if (reviewStatus) reviewStatus.textContent = 'Stockfish WASM listo. Importa una partida y pulsa Analizar.';
           renderEngine(getCurrentBoardState());
         } else if (line.startsWith('info ') && line.includes(' pv ')) {
           if (!this.currentState) return;
@@ -1294,6 +1297,8 @@
           this.ready = !!(info && info.ready);
           const stEl = document.getElementById('engine-backend-status');
           if (stEl) stEl.textContent = this.ready ? `${info.engine_name || 'Stockfish 19'} Nativo (.exe) listo` : 'Carga un motor UCI (.exe) con el botón inferior';
+          const reviewStatus = document.getElementById('review-engine-status');
+          if (reviewStatus) reviewStatus.textContent = this.ready ? 'Stockfish nativo listo. Importa una partida y pulsa Analizar.' : 'Carga un motor UCI para analizar la partida.';
           renderEngine(getCurrentBoardState());
         } catch (e) {
           this.nativeMode = false;
@@ -2519,11 +2524,12 @@
           move.phase = window.ChessDBAnalysis.phaseOfFen(fens[i], i);
           move.engineBadge = classification.badge;
           move.badge = badge;
-          move.reviewText = explanation || (classification.isBest
+          const baseExplanation = explanation || (classification.isBest
             ? "Stockfish confirma que has encontrado la mejor jugada."
             : bestSan
               ? "La alternativa principal era " + bestSan + ". Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria."
               : "Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria.");
+          move.reviewText = baseExplanation + (bestVariation.length > 1 ? " Línea principal: " + bestVariation.join(" ") : "");
 
           rows.push({
             ply: i + 1,
