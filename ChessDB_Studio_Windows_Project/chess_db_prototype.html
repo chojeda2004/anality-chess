@@ -3064,9 +3064,12 @@
         saveGamesToStorage();
         if (progressBar) progressBar.style.width = "100%";
         if (status) status.textContent = "Análisis completado: " + rows.length + " jugadas evaluadas.";
+        if (showFeedback) appState.ply = 0;
+        // Repaint the dashboard for automatic background reviews too.
+        // Otherwise the data is saved but the graph, phase percentages and eval bar
+        // remain in their pre-analysis placeholder state until another UI action.
+        renderAll();
         if (showFeedback) {
-          appState.ply = 0;
-          renderAll();
           showToast("Análisis Stockfish completado: Blancas " +
             (game.report.w.accuracy === null ? "—" : game.report.w.accuracy + "%") +
             " · Negras " + (game.report.b.accuracy === null ? "—" : game.report.b.accuracy + "%"));
