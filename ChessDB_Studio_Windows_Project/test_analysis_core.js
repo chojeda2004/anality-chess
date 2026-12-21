@@ -32,8 +32,21 @@ assert.equal(A.openingBookPlyCount(italian), 5);
 const uci = A.uciFromMove({fromR:6,fromC:4,toR:4,toC:4});
 assert.equal(uci, "e2e4");
 
-const categories = A.classifyMove({san:"e4",fromR:6,fromC:4,toR:4,toC:4},{accuracy:100,winLoss:0,bestmove:"e2e4"},false);
-assert.equal(categories.badge, "best");
+assert.equal(A.expectedPointsFromWdl({win:500,draw:300,loss:200,scale:1000}), 0.65);
+assert.equal(A.expectedPointsFromWdl({win:0,draw:1000,loss:0,scale:1000}), 0.5);
+assert.equal(A.expectedPointsFromWdl(null), null);
+
+const classify = loss => A.classifyMove(
+  {san:"e4",fromR:6,fromC:4,toR:4,toC:4},
+  {expectedPointsLoss:loss,bestmove:"e2e4"},
+  false
+);
+assert.equal(classify(0).badge, "best");
+assert.equal(classify(0.015).badge, "excellent");
+assert.equal(classify(0.03).badge, "good");
+assert.equal(classify(0.075).badge, "inaccuracy");
+assert.equal(classify(0.15).badge, "mistake");
+assert.equal(classify(0.25).badge, "blunder");
 
 
 const timedReport = A.summarize([
@@ -47,34 +60,72 @@ assert.equal(timedReport.w.timeTrackedMoves, 1);
 
 const brilliantSacrifice = A.classifyMove(
   { san: "Nc6", fromR: 3, fromC: 3, toR: 2, toC: 2 },
-  { accuracy: 99.5, winLoss: 0.5, winBefore: 58, winAfter: 57.5, bestmove: "d4c6", brilliant: true },
+  { expectedPointsLoss: 0.005, bestmove: "d4c6", brilliant: true },
   false
 );
 assert.equal(brilliantSacrifice.badge, "brilliant");
 
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+  pieceValue: 3, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57
 }), true);
 assert.equal(A.isBrilliantCandidate({
-  isBook: true, pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+  isBook: true, pieceValue: 3, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: false, nearBest: true, winBefore: 58, winAfter: 57.5
+  pieceValue: 3, exposed: false, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: true, nearBest: false, winBefore: 58, winAfter: 57.5
+  pieceValue: 3, exposed: true, nearBest: false,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: true, nearBest: true, winBefore: 98, winAfter: 99
+  pieceValue: 3, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.98, expectedPointsAfter: 0.99
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 30
+  pieceValue: 3, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.30
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 1, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+  pieceValue: 1, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57
 }), false);
 assert.equal(A.isBrilliantCandidate({
-  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5, isCheckmate: true
+  pieceValue: 3, exposed: true, nearBest: true,
+  expectedPointsBefore: 0.58, expectedPointsAfter: 0.57, isCheckmate: true
+}), false);
+
+assert.equal(A.isGreatCandidate({
+  isBest: true, expectedPointsLoss: 0.01, bestLineGap: 0.12
+}), true);
+assert.equal(A.isGreatCandidate({
+  isBest: true, expectedPointsLoss: 0.03, bestLineGap: 0.12
+}), false);
+assert.equal(A.isGreatCandidate({
+  isBest: true, expectedPointsLoss: 0.01, bestLineGap: 0.02
+}), false);
+assert.equal(A.isTrickyCandidate({
+  expectedPointsLoss: 0.05, tacticalThreat: true
+}), true);
+assert.equal(A.isTrickyCandidate({
+  expectedPointsLoss: 0.05, tacticalThreat: true, isCapture: true
+}), false);
+assert.equal(A.isTrickyCandidate({
+  expectedPointsLoss: 0.05, tacticalThreat: true, bestMoveHasSameThreat: true
+}), false);
+assert.equal(A.isTrickyCandidate({
+  expectedPointsLoss: 0.15, tacticalThreat: true
+}), false);
+assert.equal(A.isMissCandidate({
+  previousOpponentLoss: 0.08, bestExpectedPoints: 0.82,
+  actualExpectedPoints: 0.52, bestMoveIsTactical: true
+}), true);
+assert.equal(A.isMissCandidate({
+  previousOpponentLoss: 0.01, bestExpectedPoints: 0.82,
+  actualExpectedPoints: 0.52, bestMoveIsTactical: true
 }), false);
 
 const bookMoveCannotBeBrilliant = A.classifyMove(
