@@ -1286,16 +1286,16 @@
 
         if (this.reviewPending) {
           if (line.startsWith('info ')) {
-            const laneMatch = line.match(/\\bmultipv (\\d+)/);
+            const laneMatch = line.match(/\bmultipv (\d+)/);
             const lane = laneMatch ? parseInt(laneMatch[1], 10) : 1;
             const target = lane === 1 ? this.reviewPending.lastInfo : this.reviewPending.lastInfo.second_best;
-            const depthM = line.match(/depth (\\d+)/);
-            const nodesM = line.match(/nodes (\\d+)/);
-            const timeM = line.match(/time (\\d+)/);
-            const cpM = line.match(/score cp (-?\\d+)/);
-            const mateM = line.match(/score mate (-?\\d+)/);
-            const wdlM = line.match(/\\bwdl (\\d+) (\\d+) (\\d+)/);
-            const pvM = line.match(/\\bpv (.+)$/);
+            const depthM = line.match(/depth (\d+)/);
+            const nodesM = line.match(/nodes (\d+)/);
+            const timeM = line.match(/time (\d+)/);
+            const cpM = line.match(/score cp (-?\d+)/);
+            const mateM = line.match(/score mate (-?\d+)/);
+            const wdlM = line.match(/\bwdl (\d+) (\d+) (\d+)/);
+            const pvM = line.match(/\bpv (.+)$/);
             if (depthM) target.depth = parseInt(depthM[1], 10);
             if (nodesM && lane === 1) this.reviewPending.lastInfo.nodes = parseInt(nodesM[1], 10);
             if (timeM && lane === 1) this.reviewPending.lastInfo.time_ms = parseInt(timeM[1], 10);
@@ -1307,12 +1307,12 @@
               loss: parseInt(wdlM[3], 10),
               scale: 1000
             };
-            if (pvM) target.pv = pvM[1].trim().split(/\\s+/);
+            if (pvM) target.pv = pvM[1].trim().split(/\s+/);
           } else if (line.startsWith('bestmove ')) {
             const pending = this.reviewPending;
             this.reviewPending = null;
             clearTimeout(pending.timer);
-            const parts = line.split(/\\s+/);
+            const parts = line.split(/\s+/);
             pending.resolve({ ...pending.lastInfo, bestmove: parts[1] || null });
             return;
           }
@@ -1332,14 +1332,14 @@
           renderEngine(getCurrentBoardState());
           queueSelectedGameAnalysis();
         } else if (line.startsWith('info ') && line.includes(' pv ')) {
-          const liveLane = line.match(/\\bmultipv (\\d+)/);
+          const liveLane = line.match(/\bmultipv (\d+)/);
           if (liveLane && Number(liveLane[1]) > 1) return;
           if (!this.currentState) return;
-          const depthM = line.match(/depth (\\d+)/);
-          const nodesM = line.match(/nodes (\\d+)/);
-          const timeM = line.match(/time (\\d+)/);
-          const cpM = line.match(/score cp (-?\\d+)/);
-          const mateM = line.match(/score mate (-?\\d+)/);
+          const depthM = line.match(/depth (\d+)/);
+          const nodesM = line.match(/nodes (\d+)/);
+          const timeM = line.match(/time (\d+)/);
+          const cpM = line.match(/score cp (-?\d+)/);
+          const mateM = line.match(/score mate (-?\d+)/);
           const pvM = line.match(/ pv (.+)$/);
           if (!pvM) return;
 
@@ -1353,7 +1353,7 @@
             scoreCp = parseInt(cpM[1], 10) * sign;
           }
 
-          const uciMoves = pvM[1].trim().split(/\\s+/).slice(0, 8);
+          const uciMoves = pvM[1].trim().split(/\s+/).slice(0, 8);
           const pvSan = [];
           let cur = st;
           let firstMoveObj = null;
@@ -2726,12 +2726,46 @@
       return [...new Set(motifs)];
     }
 
+    let pendingReviewGameId = null;
+    let reviewQueueTimer = null;
+    let activeReviewGameId = null;
+
+    function queueSelectedGameAnalysis(game = getActiveGame()) {
+      if (!game || appState.appMode !== "db" || !Array.isArray(game.moves) || !game.moves.length) return;
+      if (game.analysis && game.analysis.version === 4 &&
+          game.analysis.analyzedMoves === game.moves.length) return;
+      pendingReviewGameId = game.id;
+      const status = document.getElementById("review-engine-status");
+      if (!sfController.ready) {
+        if (status) status.textContent = "Partida cargada. Esperando a Stockfish para iniciar el análisis automáticamente.";
+        return;
+      }
+      if (game.analysisInProgress || activeReviewGameId === game.id) return;
+      if (activeReviewGameId && activeReviewGameId !== game.id) {
+        if (status) status.textContent = "Terminará primero el análisis de la partida anterior.";
+        return;
+      }
+      if (reviewQueueTimer) clearTimeout(reviewQueueTimer);
+      reviewQueueTimer = setTimeout(async () => {
+        reviewQueueTimer = null;
+        const selected = getActiveGame();
+        if (!selected || selected.id !== pendingReviewGameId || appState.appMode !== "db") return;
+        pendingReviewGameId = null;
+        await classifyGameMoves(selected, false);
+      }, 350);
+    }
+
     async function classifyGameMoves(game, showFeedback = false) {
       if (!game || !Array.isArray(game.moves) || !game.moves.length) return;
+      if (activeReviewGameId && activeReviewGameId !== game.id) {
+        pendingReviewGameId = game.id;
+        return;
+      }
       if (game.analysisInProgress) {
         showToast("El análisis de esta partida ya está en curso.");
         return;
       }
+      activeReviewGameId = game.id;
       game.analysisInProgress = true;
       if (!window.ChessDBAnalysis) {
         game.analysisInProgress = false;
@@ -3045,7 +3079,13 @@
         return null;
       } finally {
         game.analysisInProgress = false;
+        if (activeReviewGameId === game.id) activeReviewGameId = null;
         if (runButton) { runButton.disabled = false; runButton.textContent = "Analizar"; }
+        if (pendingReviewGameId) {
+          const selected = getActiveGame();
+          if (selected && selected.id === pendingReviewGameId) queueSelectedGameAnalysis(selected);
+          else pendingReviewGameId = null;
+        }
       }
     }
 
@@ -3445,6 +3485,12 @@
         appState.analysisArrowFen = null;
         appState.analysisArrowMoves = [];
         appState.lastEngineResult = null;
+        appState.engineOn = false;
+        const engineToggle = document.getElementById('btn-toggle-engine');
+        if (engineToggle) {
+          engineToggle.textContent = 'Pausado';
+          engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition';
+        }
         showToast('Volviste a la partida original. El PGN no fue modificado.');
       } else {
         appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
@@ -3485,7 +3531,7 @@
       appState.practiceHintMove = null;
 
       const isAc = mode === 'academy';
-      if (mode !== appState.appMode) appState.exploration = null;
+      if (mode !== previousMode) appState.exploration = null;
       document.getElementById('left-panel-db').classList.toggle('hidden', isAc);
       document.getElementById('left-panel-db').classList.toggle('flex', !isAc);
       document.getElementById('left-panel-academy').classList.toggle('hidden', !isAc);
@@ -3505,6 +3551,7 @@
         appState.flipped = false;
         switchTab('notation');
         renderAll();
+        queueSelectedGameAnalysis();
       }
     }
 
@@ -3608,6 +3655,7 @@
           appState.lastEngineResult = null;
           appState.selectedSq = null;
           renderAll();
+          queueSelectedGameAnalysis();
         });
       });
 
@@ -4128,6 +4176,37 @@
       }
     }
 
+    function renderStoredPositionEvaluation() {
+      if (appState.appMode !== 'db' || appState.exploration) return;
+      const game = getActiveGame();
+      const analysis = game && game.analysis && game.analysis.version === 4 ? game.analysis : null;
+      const rows = analysis && Array.isArray(analysis.moves) ? analysis.moves : [];
+      const evalBlack = document.getElementById('eval-black');
+      const evalLabel = document.getElementById('eval-label');
+      if (!evalBlack || !evalLabel) return;
+
+      if (!rows.length) {
+        evalBlack.style.height = '50%';
+        evalLabel.textContent = '0.0';
+        evalLabel.style.color = '#000000';
+        evalLabel.style.bottom = '4px';
+        evalLabel.style.top = 'auto';
+        return;
+      }
+
+      const ply = Math.max(0, Math.min(appState.ply, rows.length));
+      const score = ply === 0 ? rows[0].scoreBefore : rows[ply - 1].scoreAfter;
+      if (!Number.isFinite(score)) return;
+      const isMate = Math.abs(score) >= 9000;
+      const evalText = isMate ? (score > 0 ? '#+' : '#-') : ((score >= 0 ? '+' : '') + (score / 100).toFixed(2));
+      const whitePct = isMate ? (score > 0 ? 100 : 0) : Math.max(5, Math.min(95, 50 + (score / 100 * 8)));
+      evalBlack.style.height = (100 - whitePct) + '%';
+      evalLabel.textContent = evalText.replace(/^\+/, '');
+      evalLabel.style.color = whitePct > 35 ? '#000000' : '#ffffff';
+      evalLabel.style.bottom = whitePct > 35 ? '4px' : 'auto';
+      evalLabel.style.top = whitePct > 35 ? 'auto' : '4px';
+    }
+
     function updateEngineUI(res) {
       appState.lastEngineResult = res;
       let evalText = '0.00', whitePct = 50;
@@ -4343,6 +4422,7 @@
       renderHeader(state);
       renderBoardPlayerNames();
       renderBoard(state);
+      if (!appState.engineOn) renderStoredPositionEvaluation();
 
       // Keep an active engine searching after moves, even if its tab is hidden.
       if (appState.engineOn && appState.appMode === 'db' && appState.activeTab !== 'engine') renderEngine(state);
@@ -4969,6 +5049,16 @@
     document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
     document.getElementById('btn-review-run').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
     document.getElementById('btn-review-variations').addEventListener('click', () => analyzeCurrentVariations());
+    document.getElementById('review-eval-chart').addEventListener('click', (event) => {
+      const marker = event.target.closest('[data-review-ply]');
+      if (!marker) return;
+      const ply = Number(marker.dataset.reviewPly);
+      if (!Number.isInteger(ply) || ply < 1) return;
+      appState.exploration = null;
+      appState.ply = ply;
+      appState.selectedSq = null;
+      renderAll();
+    });
     document.getElementById('review-critical-moves').addEventListener('click', (event) => {
       const button = event.target.closest('[data-review-ply]');
       if (!button) return;
@@ -5081,13 +5171,7 @@
       setAppMode('db');
       appState.adviceOpen = true;
       renderAll();
-      if (sfController.ready) {
-        await classifyGameMoves(parsed[0], true);
-      } else {
-        const status = document.getElementById('review-engine-status');
-        if (status) status.textContent = 'Partida importada. Activa Stockfish y pulsa Analizar para generar estadísticas reales.';
-        showToast(parsed.length + ' partida(s) importada(s). Falta activar Stockfish para analizarlas.');
-      }
+      queueSelectedGameAnalysis(parsed[0]);
     });
 
     // Keyboard shortcuts
