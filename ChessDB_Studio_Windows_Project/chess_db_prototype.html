@@ -4324,6 +4324,27 @@
         }
       }
 
+      // DATABASE MODE: sandbox lines are kept separately from the imported PGN.
+      if (appState.exploration) {
+        const nextState = applyMoveRaw(state, move);
+        const line = appState.exploration;
+        line.moves = line.moves.slice(0, line.cursor);
+        line.moves.push({
+          san, fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC,
+          promo: move.promo || null, captured: move.captured || null,
+          isEP: !!move.isEP, isCastle: move.isCastle || null,
+          fenAfter: toFEN(nextState), comment: '', nag: ''
+        });
+        line.cursor = line.moves.length;
+        appState.selectedSq = null;
+        appState.lastEngineResult = null;
+        if (isInCheck(nextState.board, nextState.turn)) playMoveSound('check');
+        else if (move.captured) playMoveSound('capture');
+        else playMoveSound('move');
+        renderAll();
+        return;
+      }
+
       // DATABASE MODE HANDLING
       const game = getActiveGame();
       const nextState = applyMoveRaw(state, move);
