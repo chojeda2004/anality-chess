@@ -348,8 +348,8 @@
 
   function summarize(rows, game) {
     return {
-      version: 3,
-      method: "Lichess Win% move accuracy / full-game volatility windows + harmonic game accuracy",
+      version: 4,
+      method: "Lichess-style Win% accuracy + Stockfish WDL expected-points move classification",
       engine: "Stockfish (UCI)",
       opening: detectOpening(game),
       bookPlyCount: openingBookPlyCount(game),
