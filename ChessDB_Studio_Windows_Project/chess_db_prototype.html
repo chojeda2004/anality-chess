@@ -2837,9 +2837,12 @@
 
     async function analyzeCurrentVariations() {
       const game = getActiveGame();
-      const currentPly = appState.ply;
-      if (!game || currentPly < 1) {
-        showToast("Selecciona una jugada para comparar las variantes de la posición anterior.");
+      if (!game) return;
+      const fen = appState.exploration
+        ? toFEN(getCurrentBoardState())
+        : toFEN(getGameBoardAtPly(game, Math.max(0, appState.ply - 1)));
+      if (!fen) {
+        showToast("No se pudo obtener la posición para analizar.");
         return;
       }
       if (!window.pywebview || !window.pywebview.api ||
@@ -2847,8 +2850,6 @@
         showToast("El análisis de 3 variantes está disponible en la versión de escritorio con motor UCI nativo.");
         return;
       }
-      const beforeIndex = currentPly - 2;
-      const fen = beforeIndex >= 0 ? game.moves[beforeIndex].fenAfter : (game.startFen || START_FEN);
       const depthSelect = document.getElementById("review-depth-select");
       const depth = Math.min(18, depthSelect ? Number(depthSelect.value) : 16);
       const button = document.getElementById("btn-review-variations");
@@ -2867,6 +2868,13 @@
               ((turn === "w" ? item.score_cp : -item.score_cp) / 100).toFixed(2));
           return "Línea " + (index + 1) + " (" + cp + "): " + sans.join(" ");
         });
+        const rootState = parseFEN(fen);
+        const candidateArrows = (result.variations || []).map(item =>
+          item.pv && item.pv.length ? parseUCI(rootState, item.pv[0]) : null
+        ).filter(Boolean);
+        appState.analysisArrowFen = fen;
+        appState.analysisArrowMoves = candidateArrows;
+        renderStoredBestMoveArrow(getCurrentBoardState());
         if (list) list.textContent = lines.join("\n") || "Stockfish no encontró variantes alternativas.";
         if (button) button.textContent = "Actualizar variantes";
       } catch (error) {
