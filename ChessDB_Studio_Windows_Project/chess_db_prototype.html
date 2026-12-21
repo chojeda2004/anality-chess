@@ -523,6 +523,7 @@
                 <button id="btn-review-revenge" type="button" disabled class="px-2 py-1 rounded-md bg-zinc-800 text-zinc-500 text-[9px] font-bold disabled:opacity-50">Practicar error</button>
               </div>
               <p id="review-diagnostics" class="text-[9px] text-zinc-500">Pérdida media de centipeones: — · Oportunidades tácticas: —</p>
+              <p id="review-time-summary" class="text-[9px] text-zinc-500">Gestión del tiempo: sin datos de reloj PGN.</p>
               <div id="review-history-summary" class="rounded-lg border border-zinc-800 bg-black/50 p-2 text-[9px] text-zinc-400">El historial de rendimiento se formará conforme analices más partidas.</div>
             </div>
 
@@ -2556,6 +2557,11 @@
         const depth = depthSelect ? Number(depthSelect.value) : 14;
         const positions = [];
         const batchSize = sfController.nativeMode ? 6 : 1;
+        const controlText = String(game.timeControl || "").split(":")[0];
+        const controlMatch = controlText.match(/(?:\d+\/)?(\d+)(?:\+(\d+))?/);
+        const initialClock = controlMatch ? Number(controlMatch[1]) : null;
+        const clockIncrement = controlMatch && controlMatch[2] ? Number(controlMatch[2]) : 0;
+        const remainingClock = { w: initialClock, b: initialClock };
 
         for (let offset = 0; offset < fens.length; offset += batchSize) {
           const batch = fens.slice(offset, offset + batchSize);
@@ -2585,6 +2591,13 @@
         for (let i = 0; i < game.moves.length; i++) {
           const move = game.moves[i];
           const moverColor = i % 2 === 0 ? startTurn : (startTurn === "w" ? "b" : "w");
+          let clockSpentSeconds = null;
+          if (Number.isFinite(move.clockSeconds)) {
+            if (Number.isFinite(remainingClock[moverColor])) {
+              clockSpentSeconds = Math.max(0, remainingClock[moverColor] - move.clockSeconds + clockIncrement);
+            }
+            remainingClock[moverColor] = move.clockSeconds;
+          }
           const beforeWhite = whiteScoreFromUciInfo(positions[i], fens[i]);
           const afterWhite = whiteScoreFromUciInfo(positions[i + 1], fens[i + 1]);
           if (beforeWhite === null || afterWhite === null) {
@@ -2662,6 +2675,7 @@
             bestVariation,
             tactical: tacticalBest && !classification.isBest,
             tacticalMotifs,
+            clockSpentSeconds,
             badge,
             explanation,
             fenBefore: fens[i],
@@ -2828,6 +2842,17 @@
         const tactics = [w && w.missedTactics, b && b.missedTactics].filter(Number.isFinite).reduce((sum, value) => sum + value, 0);
         diagnostics.textContent = "Pérdida media CPL: " + (cpl.length ? (cpl.reduce((a,b)=>a+b,0)/cpl.length).toFixed(0) : "—") +
           " · Oportunidades tácticas no aprovechadas: " + (analysis ? tactics : "—");
+      }
+      const timeSummary = document.getElementById("review-time-summary");
+      if (timeSummary) {
+        const wTime = analysis && analysis.w ? analysis.w.averageTimeSpent : null;
+        const bTime = analysis && analysis.b ? analysis.b.averageTimeSpent : null;
+        const tracked = analysis ? (analysis.w.timeTrackedMoves + analysis.b.timeTrackedMoves) : 0;
+        const fmtTime = value => Number.isFinite(value) ? value.toFixed(1) + " s" : "—";
+        timeSummary.textContent = tracked
+          ? "Tiempo medio estimado por jugada: blancas " + fmtTime(wTime) + " / negras " + fmtTime(bTime) +
+            " · " + tracked + " jugadas con reloj"
+          : "Gestión del tiempo: el PGN no contiene suficientes marcas [%clk] y TimeControl.";
       }
       const historyBox = document.getElementById("review-history-summary");
       if (historyBox) {
