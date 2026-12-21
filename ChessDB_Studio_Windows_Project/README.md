@@ -26,3 +26,14 @@ Los análisis quedan guardados en el almacenamiento local de la aplicación. Los
 ## Pruebas
 
 El workflow `.github/workflows/analysis-tests.yml` ejecuta pruebas del cálculo de precisión, verifica la sintaxis JavaScript de la interfaz y compila los archivos Python.
+
+## Instalación en Windows
+
+El workflow de GitHub Actions genera dos descargas:
+
+- `ChessDB_Studio-Windows-EXE`: versión portable para ejecutar manualmente.
+- `ChessDB_Studio-Windows-Installer`: instalador `ChessDBStudio-Setup.exe`.
+
+Se recomienda el instalador. Se instala para el usuario actual en `%LOCALAPPDATA%\\Programs\\ChessDB Studio`, crea un acceso en el menú Inicio, permite crear un acceso directo en el escritorio y añade una opción normal de desinstalación desde Configuración de Windows. No requiere privilegios de administrador.
+
+La aplicación inicia con el motor pausado para no saturar la interfaz durante la carga. Stockfish se activa desde la pestaña de motor cuando se necesita analizar.
