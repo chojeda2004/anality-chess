@@ -1295,17 +1295,38 @@
         if (this.nativeMode) return;
         this.nativeMode = true;
         if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
-        try {
-          const info = await window.pywebview.api.get_engine_info();
-          this.ready = !!(info && info.ready);
-          const stEl = document.getElementById('engine-backend-status');
-          if (stEl) stEl.textContent = this.ready ? `${info.engine_name || 'Stockfish 19'} Nativo (.exe) listo` : 'Carga un motor UCI (.exe) con el botón inferior';
-          const reviewStatus = document.getElementById('review-engine-status');
-          if (reviewStatus) reviewStatus.textContent = this.ready ? 'Stockfish nativo listo. Importa una partida y pulsa Analizar.' : 'Carga un motor UCI para analizar la partida.';
-          renderEngine(getCurrentBoardState());
-        } catch (e) {
-          this.nativeMode = false;
-        }
+        const stEl = document.getElementById('engine-backend-status');
+        const reviewStatus = document.getElementById('review-engine-status');
+        if (stEl) stEl.textContent = 'Iniciando Stockfish nativo…';
+        if (reviewStatus) reviewStatus.textContent = 'Esperando a que Stockfish termine de iniciar…';
+        const pollEngine = async (attempt = 0) => {
+          try {
+            const info = await window.pywebview.api.get_engine_info();
+            this.ready = !!(info && info.ready);
+            if (this.ready) {
+              if (stEl) stEl.textContent = `${info.engine_name || 'Stockfish 19'} Nativo (.exe) listo`;
+              if (reviewStatus) reviewStatus.textContent = 'Stockfish nativo listo. Importa una partida y pulsa Analizar.';
+              renderEngine(getCurrentBoardState());
+              return;
+            }
+            if (attempt < 30) {
+              setTimeout(() => pollEngine(attempt + 1), 500);
+              return;
+            }
+            if (stEl) stEl.textContent = 'Stockfish no pudo iniciarse. Revisa startup.log o carga otro motor UCI.';
+            if (reviewStatus) reviewStatus.textContent = 'No se pudo iniciar Stockfish. Consulta %LOCALAPPDATA%\\ChessDB Studio\\startup.log.';
+            renderEngine(getCurrentBoardState());
+          } catch (e) {
+            this.ready = false;
+            if (attempt < 30) {
+              setTimeout(() => pollEngine(attempt + 1), 500);
+            } else {
+              if (stEl) stEl.textContent = 'No se pudo conectar con el motor nativo.';
+              if (reviewStatus) reviewStatus.textContent = 'Revisa startup.log para conocer el error de inicio.';
+            }
+          }
+        };
+        await pollEngine();
       },
       analyze(state, depth) {
         if (this.nativeMode && window.pywebview && window.pywebview.api) {
