@@ -18,6 +18,11 @@ jobs:
       - name: Test analysis metrics
         working-directory: ChessDB_Studio_Windows_Project
         run: node test_analysis_core.js
+      - name: Extract and syntax-check desktop interface JavaScript
+        working-directory: ChessDB_Studio_Windows_Project
+        run: |
+          python check_inline_js.py
+          node --check /tmp/chessdb-inline.js
       - name: Compile Python bridge
         working-directory: ChessDB_Studio_Windows_Project
-        run: python -m py_compile app.py
+        run: python -m py_compile app.py check_inline_js.py
