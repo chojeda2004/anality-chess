@@ -438,6 +438,8 @@
               <span id="review-eval-pill" class="text-[11px] font-mono-code font-bold px-2 py-0.5 rounded bg-black text-white border border-zinc-700 shrink-0">0.00</span>
             </div>
             <p id="review-move-desc" class="text-[11px] text-zinc-300 leading-snug">—</p>
+            <div id="review-variation-list" class="text-[10px] text-zinc-400 leading-relaxed"></div>
+            <button id="btn-review-variations" type="button" class="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold text-white">Comparar 3 variantes</button>
           </div>
 
           <!-- Accuracy % & Improvement Coach Summary -->
@@ -2688,6 +2690,48 @@
       }
     }
 
+    async function analyzeCurrentVariations() {
+      const game = getActiveGame();
+      const currentPly = appState.ply;
+      if (!game || currentPly < 1) {
+        showToast("Selecciona una jugada para comparar las variantes de la posición anterior.");
+        return;
+      }
+      if (!window.pywebview || !window.pywebview.api ||
+          typeof window.pywebview.api.analyze_variations !== "function") {
+        showToast("El análisis de 3 variantes está disponible en la versión de escritorio con motor UCI nativo.");
+        return;
+      }
+      const beforeIndex = currentPly - 2;
+      const fen = beforeIndex >= 0 ? game.moves[beforeIndex].fenAfter : (game.startFen || START_FEN);
+      const depthSelect = document.getElementById("review-depth-select");
+      const depth = Math.min(18, depthSelect ? Number(depthSelect.value) : 16);
+      const button = document.getElementById("btn-review-variations");
+      const list = document.getElementById("review-variation-list");
+      if (button) { button.disabled = true; button.textContent = "Calculando…"; }
+      if (list) list.textContent = "Stockfish está comparando tres continuaciones…";
+      try {
+        const result = await window.pywebview.api.analyze_variations(fen, depth, 3);
+        if (!result || !result.ok) throw new Error(result && result.error ? result.error : "No se pudieron calcular las variantes.");
+        const lines = (result.variations || []).map((item, index) => {
+          const sans = variationSanFromReviewUci(fen, item.pv || []);
+          const turn = String(fen).trim().split(/\s+/)[1] || "w";
+          const cp = item.score_cp === null || item.score_cp === undefined
+            ? (item.mate_in > 0 ? "+M" + item.mate_in : "-M" + Math.abs(item.mate_in || 0))
+            : (((turn === "w" ? item.score_cp : -item.score_cp) >= 0 ? "+" : "") +
+              ((turn === "w" ? item.score_cp : -item.score_cp) / 100).toFixed(2));
+          return "Línea " + (index + 1) + " (" + cp + "): " + sans.join(" ");
+        });
+        if (list) list.textContent = lines.join("\n") || "Stockfish no encontró variantes alternativas.";
+        if (button) button.textContent = "Actualizar variantes";
+      } catch (error) {
+        if (list) list.textContent = error && error.message ? error.message : "Error al calcular variantes.";
+        if (button) button.textContent = "Reintentar variantes";
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
+
     function renderReviewDashboard(game) {
       const analysis = game && game.analysis;
       const phaseIds = ["opening", "middlegame", "endgame"];
@@ -3352,6 +3396,12 @@
         iconEl.innerHTML = b.svg;
         document.getElementById('review-move-title').textContent = `${cm.san} — ${b.label}`;
         document.getElementById('review-move-desc').textContent = cm.comment || cm.reviewText || b.desc;
+        const variationList = document.getElementById('review-variation-list');
+        if (variationList) variationList.textContent = cm.bestVariation && cm.bestVariation.length
+          ? 'Línea principal: ' + cm.bestVariation.join(' ')
+          : '';
+        const variationButton = document.getElementById('btn-review-variations');
+        if (variationButton) variationButton.dataset.ply = String(curPly);
         const ev = cm.evalCp !== undefined ? ((cm.evalCp >= 0 ? '+' : '') + (cm.evalCp / 100).toFixed(2)) : '0.00';
         document.getElementById('review-eval-pill').textContent = cm.san.endsWith('#') ? '#' : ev;
       } else {
@@ -4201,6 +4251,7 @@
     document.getElementById('btn-start-practice-after-anim').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
     document.getElementById('btn-review-run').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('btn-review-variations').addEventListener('click', () => analyzeCurrentVariations());
     document.getElementById('review-critical-moves').addEventListener('click', (event) => {
       const button = event.target.closest('[data-review-ply]');
       if (!button) return;
