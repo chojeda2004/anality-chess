@@ -2810,7 +2810,7 @@
           name: sfController.nativeMode ? "Stockfish nativo" : "Stockfish WASM",
           depth,
           analyzedAt: new Date().toISOString(),
-          version: 2
+          version: 3
         };
         game.analyzed = true;
         game.analyzedAt = new Date().toLocaleDateString("es-ES");
@@ -3005,7 +3005,7 @@
       }
       const historyBox = document.getElementById("review-history-summary");
       if (historyBox) {
-        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 2).slice(0, 10);
+        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 3).slice(0, 10);
         if (!analyzed.length) {
           historyBox.textContent = "El historial de rendimiento se formará conforme analices más partidas.";
         } else {
@@ -3219,10 +3219,14 @@
       }
       if (appState.exploration) {
         appState.exploration = null;
+        appState.analysisArrowFen = null;
+        appState.analysisArrowMoves = [];
         appState.lastEngineResult = null;
         showToast('Volviste a la partida original. El PGN no fue modificado.');
       } else {
         appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
+        appState.analysisArrowFen = null;
+        appState.analysisArrowMoves = [];
         appState.lastEngineResult = null;
         appState.selectedSq = null;
         if (sfController.ready) {
@@ -3693,9 +3697,13 @@
         appState.analysisArrowFen = null;
         appState.analysisArrowMoves = [];
       }
-      if (appState.engineOn || appState.exploration) return;
+      if (appState.exploration) {
+        renderArrow(null);
+        return;
+      }
+      if (appState.engineOn) return;
       const game = getActiveGame();
-      const row = game && game.analysis && game.analysis.version === 2 &&
+      const row = game && game.analysis && game.analysis.version === 3 &&
         game.analysis.moves ? game.analysis.moves[appState.ply] : null;
       if (!row || !row.bestmove) {
         renderArrow(null);
@@ -3749,7 +3757,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        const rep = activeGame.analysis && activeGame.analysis.version === 2 ? activeGame.report : null;
+        const rep = activeGame.analysis && activeGame.analysis.version === 3 ? activeGame.report : null;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
@@ -3830,7 +3838,14 @@
             stopAutoplay();
             stopOpeningAnimation();
             const p = parseInt(btn.dataset.ply, 10);
-            if (isAc) appState.lessonStep = p; else appState.ply = p;
+            if (isAc) appState.lessonStep = p;
+            else {
+              appState.exploration = null;
+              appState.ply = p;
+            }
+            appState.analysisArrowFen = null;
+            appState.analysisArrowMoves = [];
+            appState.lastEngineResult = null;
             appState.selectedSq = null;
             renderAll();
           });
@@ -3944,7 +3959,13 @@
         document.getElementById('engine-eval-badge').textContent = 'Pausado';
         document.getElementById('engine-best-move').textContent = '—';
         document.getElementById('engine-pv').textContent = 'Activa Stockfish 19 para analizar.';
-        renderArrow(appState.appMode === 'academy' && appState.academyMode === 'practice' ? appState.practiceHintMove : null, 'rgba(250, 204, 21, 0.9)');
+        if (appState.appMode === 'academy' && appState.academyMode === 'practice') {
+          renderArrow(appState.practiceHintMove, 'rgba(250, 204, 21, 0.9)');
+        } else if (appState.appMode === 'db') {
+          renderStoredBestMoveArrow(state);
+        } else {
+          renderArrow(null);
+        }
         return;
       }
 
