@@ -3064,6 +3064,13 @@
       return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
     }
 
+    function renderActiveTab(state = getCurrentBoardState()) {
+      if (appState.activeTab === 'notation') renderNotation(state);
+      else if (appState.activeTab === 'engine') renderEngine(state);
+      else if (appState.activeTab === 'reference') renderReferenceTree(state);
+      else if (appState.activeTab === 'coach') renderCoach();
+    }
+
     function switchTab(tabName) {
       appState.activeTab = tabName;
       document.querySelectorAll('.tab-btn').forEach(b => {
@@ -3074,6 +3081,7 @@
       });
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       document.getElementById('panel-' + tabName).classList.remove('hidden');
+      renderActiveTab();
     }
 
     function setAppMode(mode) {
@@ -3787,14 +3795,18 @@
 
     function renderAll() {
       const state = getCurrentBoardState();
-      renderDatabase();
-      renderAcademyList();
+
+      // Render only the visible left-side workspace. In Academy mode, avoid
+      // rebuilding the whole PGN database when that panel is hidden.
+      if (appState.appMode === 'academy') renderAcademyList();
+      else renderDatabase();
+
       renderHeader(state);
       renderBoard(state);
-      renderNotation(state);
-      renderEngine(state);
-      renderReferenceTree(state);
-      renderCoach();
+
+      // Hidden tabs can contain expensive work (especially the PGN book tree).
+      // Render a tab only when the user opens it.
+      renderActiveTab(state);
     }
 
     // =========================================================================
