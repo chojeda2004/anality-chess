@@ -2504,6 +2504,14 @@
       if (!info || info.error) return null;
       const fromWdl = window.ChessDBAnalysis.expectedPointsFromWdl(info.wdl);
       if (fromWdl !== null) return fromWdl;
+      // Resolve terminal positions explicitly (checkmate = 0, stalemate = 0.5
+      // for the side to move) before using a score-only fallback.
+      try {
+        const terminal = parseFEN(fen);
+        if (generateLegalMoves(terminal).length === 0) {
+          return isInCheck(terminal.board, terminal.turn) ? 0 : 0.5;
+        }
+      } catch (e) {}
       // Fallback for non-native/WASM UCI builds that do not expose WDL.
       // This fallback is a win-probability proxy, not a draw-aware PE model.
       const whiteScore = whiteScoreFromUciInfo(info, fen);
@@ -2922,7 +2930,10 @@
             ? "Stockfish confirma que has encontrado la mejor jugada."
             : "Pérdida estimada: " + expectedPointsLoss.toFixed(2) + " puntos esperados (PE)." +
               (bestSan ? " La alternativa principal era " + bestSan + "." : ""));
-          move.reviewText = baseExplanation + (bestVariation.length > 1 ? " Línea principal: " + bestVariation.join(" ") : "");
+          const peDetail = " PE " + expectedPointsBefore.toFixed(2) + " → " +
+            expectedPointsAfter.toFixed(2) + " (−" + expectedPointsLoss.toFixed(2) + ").";
+          move.reviewText = baseExplanation + peDetail +
+            (bestVariation.length > 1 ? " Línea principal: " + bestVariation.join(" ") : "");
 
           rows.push({
             ply: i + 1,
