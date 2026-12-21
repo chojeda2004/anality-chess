@@ -47,6 +47,23 @@ assert.equal(classify(0.03).badge, "good");
 assert.equal(classify(0.075).badge, "inaccuracy");
 assert.equal(classify(0.15).badge, "mistake");
 assert.equal(classify(0.25).badge, "blunder");
+const zeroLossNonBest = A.classifyMove(
+  {san:"e4",fromR:6,fromC:4,toR:4,toC:4},
+  {expectedPointsLoss:0,bestmove:"d2d4"},
+  false
+);
+assert.equal(zeroLossNonBest.badge, "excellent");
+
+assert.equal(A.classifyMove(
+  {san:"e4",fromR:6,fromC:4,toR:4,toC:4},
+  {expectedPointsLoss:0.04,bestmove:"e2e4",tricky:true},
+  false
+).badge, "tricky");
+assert.equal(A.classifyMove(
+  {san:"e4",fromR:6,fromC:4,toR:4,toC:4},
+  {expectedPointsLoss:0.25,bestmove:"e2e4",missed:true},
+  false
+).badge, "miss");
 
 
 const timedReport = A.summarize([
