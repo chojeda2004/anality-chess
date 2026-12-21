@@ -2503,7 +2503,7 @@
       // This fallback is a win-probability proxy, not a draw-aware PE model.
       const whiteScore = whiteScoreFromUciInfo(info, fen);
       if (whiteScore === null) return null;
-      const turn = String(fen || "").trim().split(/\\s+/)[1] || "w";
+      const turn = String(fen || "").trim().split(/\s+/)[1] || "w";
       const sideScore = turn === "w" ? whiteScore : -whiteScore;
       return window.ChessDBAnalysis.winPercent(sideScore) / 100;
     }
@@ -3927,12 +3927,14 @@
           const countsHtml = [
             ['brilliant', sideRep.counts.brilliant],
             ['great', sideRep.counts.great],
+            ['tricky', sideRep.counts.tricky],
+            ['book', sideRep.counts.book],
             ['best', sideRep.counts.best],
             ['excellent', sideRep.counts.excellent],
             ['good', sideRep.counts.good],
-            ['book', sideRep.counts.book],
             ['inaccuracy', sideRep.counts.inaccuracy],
             ['mistake', sideRep.counts.mistake],
+            ['miss', sideRep.counts.miss],
             ['blunder', sideRep.counts.blunder]
           ].filter(([, n]) => n > 0).map(([k, n]) => {
             const b = MOVE_BADGES[k];
