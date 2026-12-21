@@ -488,9 +488,11 @@ def main():
         api.window = window
         window.events.closed += api.shutdown
 
-        # This may take time or fail on some PCs. The GUI is created first so
-        # a Stockfish problem cannot prevent the application window from opening.
-        api.start_engine_autoload()
+        # Let WebView2 finish painting the first screen before launching Stockfish.
+        # Engine startup runs on a daemon thread and is not required to open the UI.
+        engine_timer = threading.Timer(3.0, api.start_engine_autoload)
+        engine_timer.daemon = True
+        engine_timer.start()
 
         logging.info("Starting pywebview event loop")
         webview.start(debug=False)
