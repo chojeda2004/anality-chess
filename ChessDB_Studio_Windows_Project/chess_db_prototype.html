@@ -2837,12 +2837,35 @@
       const analysis = game && game.analysis;
       const phaseIds = ["opening", "middlegame", "endgame"];
       const format = value => value && Number.isFinite(value.accuracy) ? value.accuracy.toFixed(1) + "%" : "—";
+
+      const whiteName = document.getElementById("review-accuracy-white-name");
+      const blackName = document.getElementById("review-accuracy-black-name");
+      if (whiteName) whiteName.textContent = (game && game.white) || "Blancas";
+      if (blackName) blackName.textContent = (game && game.black) || "Negras";
+      const whiteAccuracy = document.getElementById("review-accuracy-white");
+      const blackAccuracy = document.getElementById("review-accuracy-black");
+      const whiteBar = document.getElementById("review-accuracy-white-bar");
+      const blackBar = document.getElementById("review-accuracy-black-bar");
+      const method = document.getElementById("review-accuracy-method");
+      const wOverall = analysis && analysis.w ? analysis.w : null;
+      const bOverall = analysis && analysis.b ? analysis.b : null;
+      if (whiteAccuracy) whiteAccuracy.textContent = wOverall && Number.isFinite(wOverall.accuracy) ? format(wOverall) : "—%";
+      if (blackAccuracy) blackAccuracy.textContent = bOverall && Number.isFinite(bOverall.accuracy) ? format(bOverall) : "—%";
+      if (whiteBar) whiteBar.style.width = wOverall && Number.isFinite(wOverall.accuracy) ? wOverall.accuracy + "%" : "0%";
+      if (blackBar) blackBar.style.width = bOverall && Number.isFinite(bOverall.accuracy) ? bOverall.accuracy + "%" : "0%";
+      if (method) method.textContent = analysis
+        ? "Precisión basada en Win%, volatilidad de la partida y media armónica. " + analysis.analyzedMoves + " jugadas evaluadas."
+        : "Importa una partida y pulsa Analizar para calcular la precisión de ambos jugadores.";
+
       phaseIds.forEach(phase => {
         const node = document.getElementById("phase-" + phase);
+        const countNode = document.getElementById("phase-" + phase + "-count");
         if (!node) return;
         const w = analysis && analysis.w ? analysis.w.phases[phase] : null;
         const b = analysis && analysis.b ? analysis.b.phases[phase] : null;
-        node.textContent = w || b ? "B " + format(w) + " · N " + format(b) : "—";
+        node.textContent = "B " + format(w) + " · N " + format(b);
+        if (countNode) countNode.textContent =
+          "B " + (w ? w.moves : 0) + " · N " + (b ? b.moves : 0) + " jugadas";
       });
 
       const openingName = document.getElementById("review-opening-name");
