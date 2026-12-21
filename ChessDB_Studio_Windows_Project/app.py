@@ -283,6 +283,92 @@ class EngineAPI:
             "results": results,
         }
 
+    def analyze_variations(self, fen: str, depth: int = 16, multipv: int = 3):
+        """Return several candidate lines for one position using UCI MultiPV."""
+        fields = str(fen or "").strip().split()
+        if len(fields) != 6:
+            return {"ok": False, "error": "FEN no válida.", "variations": []}
+        board, turn, castling, ep, halfmove, fullmove = fields
+        if not re.fullmatch(r"[rnbqkpRNBQKP1-8/]+", board) or turn not in ("w", "b"):
+            return {"ok": False, "error": "FEN no válida.", "variations": []}
+        if castling != "-" and not re.fullmatch(r"K?Q?k?q?", castling):
+            return {"ok": False, "error": "Derechos de enroque no válidos.", "variations": []}
+        if ep != "-" and not re.fullmatch(r"[a-h][36]", ep):
+            return {"ok": False, "error": "Casilla de captura al paso no válida.", "variations": []}
+        if not halfmove.isdigit() or not fullmove.isdigit():
+            return {"ok": False, "error": "Contadores FEN no válidos.", "variations": []}
+
+        depth = max(8, min(22, int(depth)))
+        multipv = max(1, min(5, int(multipv)))
+        variations = {}
+
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                return {"ok": False, "error": "Motor UCI no cargado.", "variations": []}
+            try:
+                self.proc.stdin.write("stop\\n")
+                self.proc.stdin.write(f"setoption name MultiPV value {multipv}\\n")
+                self.proc.stdin.write("isready\\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        raise RuntimeError("El motor se cerró antes de calcular variantes.")
+                    if line.strip() == "readyok":
+                        break
+
+                self.proc.stdin.write(f"position fen {fen.strip()}\\n")
+                self.proc.stdin.write(f"go depth {depth}\\n")
+                self.proc.stdin.flush()
+
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        raise RuntimeError("El motor dejó de responder al calcular variantes.")
+                    line = line.strip()
+                    if line.startswith("info "):
+                        mp = re.search(r"\\bmultipv (\\d+)", line)
+                        cp = re.search(r"\\bscore cp (-?\\d+)", line)
+                        mt = re.search(r"\\bscore mate (-?\\d+)", line)
+                        pv = re.search(r"\\bpv (.+)$", line)
+                        dm = re.search(r"\\bdepth (\\d+)", line)
+                        idx = int(mp.group(1)) if mp else 1
+                        item = variations.setdefault(idx, {
+                            "multipv": idx, "score_cp": None, "mate_in": None, "pv": [], "depth": 0
+                        })
+                        if cp:
+                            item["score_cp"] = int(cp.group(1))
+                            item["mate_in"] = None
+                        elif mt:
+                            item["mate_in"] = int(mt.group(1))
+                            item["score_cp"] = None
+                        if pv:
+                            item["pv"] = pv.group(1).split()
+                        if dm:
+                            item["depth"] = int(dm.group(1))
+                    elif line.startswith("bestmove "):
+                        break
+
+                return {
+                    "ok": True,
+                    "engine_name": self.engine_name,
+                    "depth": depth,
+                    "variations": [variations[key] for key in sorted(variations)],
+                }
+            except Exception as exc:
+                return {"ok": False, "error": str(exc), "variations": []}
+            finally:
+                try:
+                    self.proc.stdin.write("setoption name MultiPV value 1\\n")
+                    self.proc.stdin.write("isready\\n")
+                    self.proc.stdin.flush()
+                    while True:
+                        line = self.proc.stdout.readline()
+                        if not line or line.strip() == "readyok":
+                            break
+                except Exception:
+                    pass
+
     def stop_analysis(self):
         if self.proc and self.proc.poll() is None:
             try:
