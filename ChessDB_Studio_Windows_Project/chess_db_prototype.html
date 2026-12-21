@@ -3201,8 +3201,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        if (!activeGame.report && activeGame.moves.length > 0) classifyGameMoves(activeGame, false);
-        const rep = activeGame.report;
+        const rep = activeGame.analysis && activeGame.analysis.version === 2 ? activeGame.report : null;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
@@ -3216,6 +3215,8 @@
             ['brilliant', sideRep.counts.brilliant],
             ['great', sideRep.counts.great],
             ['best', sideRep.counts.best],
+            ['excellent', sideRep.counts.excellent],
+            ['good', sideRep.counts.good],
             ['book', sideRep.counts.book],
             ['inaccuracy', sideRep.counts.inaccuracy],
             ['mistake', sideRep.counts.mistake],
@@ -3233,8 +3234,10 @@
           document.getElementById('acc-black-pct').textContent = '—%';
           document.getElementById('acc-black-bar').style.width = '0%';
           document.getElementById('advice-counts').innerHTML = '';
-          document.getElementById('advice-weakness').textContent = 'Juega o importa una partida y pulsa Auto-clasificar para obtener tu diagnóstico.';
-          document.getElementById('advice-plan').textContent = 'Aquí aparecerán recomendaciones personalizadas según tus errores.';
+          document.getElementById('advice-weakness').textContent = 'Juega o importa una partida y ejecuta el análisis Stockfish para obtener un diagnóstico real.';
+          document.getElementById('advice-plan').textContent = 'Aquí aparecerán recomendaciones basadas en las evaluaciones de cada posición.';
+        }
+        renderReviewDashboard(activeGame);
         }
         document.getElementById('improvement-coach-details').classList.toggle('hidden', !appState.adviceOpen);
       } else {
@@ -4037,6 +4040,25 @@
     document.getElementById('btn-practice-now').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-start-practice-after-anim').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('btn-review-run').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('review-critical-moves').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-review-ply]');
+      if (!button) return;
+      const ply = Number(button.dataset.reviewPly);
+      if (!Number.isInteger(ply) || ply < 1) return;
+      appState.ply = ply - 1;
+      setAppMode('db');
+      renderAll();
+    });
+    document.getElementById('btn-review-revenge').addEventListener('click', () => {
+      const button = document.getElementById('btn-review-revenge');
+      const ply = Number(button.dataset.ply);
+      if (!Number.isInteger(ply) || ply < 1) return;
+      appState.ply = ply - 1;
+      setAppMode('db');
+      renderAll();
+      showToast('Reto: encuentra una jugada mejor antes de consultar Stockfish.');
+    });
 
     document.querySelectorAll('.nag-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -4092,7 +4114,7 @@
       reader.readAsText(file);
     });
 
-    document.getElementById('btn-confirm-import').addEventListener('click', () => {
+    document.getElementById('btn-confirm-import').addEventListener('click', async () => {
       const text = document.getElementById('pgn-textarea').value.trim();
       const errEl = document.getElementById('import-error');
       if (!text) { errEl.textContent = 'Pega un texto PGN válido o carga un archivo.'; errEl.classList.remove('hidden'); return; }
@@ -4105,7 +4127,6 @@
           if (customW) g.white = customW;
           if (customB) g.black = customB;
         }
-        classifyGameMoves(g, false);
       });
       appState.games = [...parsed, ...appState.games];
       appState.activeGameId = parsed[0].id;
@@ -4119,7 +4140,13 @@
       setAppMode('db');
       appState.adviceOpen = true;
       renderAll();
-      showToast(`${parsed.length} ${parsed.length === 1 ? 'partida importada y analizada' : 'partidas importadas y analizadas'}.`);
+      if (sfController.ready) {
+        await classifyGameMoves(parsed[0], true);
+      } else {
+        const status = document.getElementById('review-engine-status');
+        if (status) status.textContent = 'Partida importada. Activa Stockfish y pulsa Analizar para generar estadísticas reales.';
+        showToast(parsed.length + ' partida(s) importada(s). Falta activar Stockfish para analizarlas.');
+      }
     });
 
     // Keyboard shortcuts
@@ -4214,7 +4241,6 @@
 
     window.addEventListener('load', () => {
       lucide.createIcons();
-      appState.games.forEach(g => { if (!g.report) classifyGameMoves(g, false); });
       appState.lessonMoves = buildLessonMoves(getActiveLesson());
       sfController.init();
       // Open directly in Academy Theory mode so the user sees Openings/Endings + Red/Black UI right away, while DB is 1 click away
