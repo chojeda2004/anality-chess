@@ -4443,6 +4443,7 @@
 
       if (sfController.ready) {
         appState.lastEngineResult = null;
+        renderArrow(null);
         refreshAcademyEnginePanel(null);
         sfController.analyze(state, appState.engineDepth);
       } else {
