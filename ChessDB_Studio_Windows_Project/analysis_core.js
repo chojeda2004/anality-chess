@@ -180,6 +180,26 @@
     return square(move.fromR, move.fromC) + square(move.toR, move.toC) + (move.promo ? String(move.promo).toLowerCase() : "");
   }
 
+  function isBrilliantCandidate({
+    isBook = false,
+    pieceValue = 0,
+    exposed = false,
+    nearBest = false,
+    winAfter = 0,
+    winBefore = 100,
+    isCheckmate = false
+  } = {}) {
+    // Public Chess.com guidance: a brilliant move is a best/nearly-best
+    // good piece sacrifice, not a move from an already completely won position.
+    return !isBook &&
+      !isCheckmate &&
+      Number(pieceValue) >= 3 &&
+      !!exposed &&
+      !!nearBest &&
+      Number(winAfter) >= 45 &&
+      Number(winBefore) < 95;
+  }
+
   function classifyMove(move, analysis, isBook) {
     const accuracy = analysis.accuracy;
     const loss = analysis.winLoss;
@@ -288,6 +308,7 @@
     openingBookPlyCount,
     uciFromMove,
     classifyMove,
+    isBrilliantCandidate,
     summarize,
     standardDeviation
   });
