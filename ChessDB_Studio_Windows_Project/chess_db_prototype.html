@@ -591,10 +591,10 @@
             <p class="text-xs font-bold text-white flex items-center gap-1.5">
               <span>Stockfish 19 (NNUE)</span>
             </p>
-            <p id="engine-backend-status" class="text-[11px] text-zinc-400">Inicializando Stockfish 19 WASM...</p>
+            <p id="engine-backend-status" class="text-[11px] text-zinc-400">Motor en espera. Actívalo para analizar posiciones.</p>
           </div>
-          <button id="btn-toggle-engine" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition">
-            Activo
+          <button id="btn-toggle-engine" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">
+            Pausado
           </button>
         </div>
         <button id="btn-load-native-engine" type="button" class="w-full py-1.5 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold border border-red-900/60 transition flex items-center justify-center gap-1.5">
@@ -1177,11 +1177,18 @@
       reviewPending: null,
       reviewSequence: 0,
       init() {
+        const isDesktopContainer = !!window.pywebview || location.protocol === 'file:';
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
           return;
         }
-        window.addEventListener('pywebviewready', () => this.initNative());
+        if (isDesktopContainer) {
+          window.addEventListener('pywebviewready', () => this.initNative(), { once: true });
+          const status = document.getElementById('engine-backend-status');
+          if (status) status.textContent = 'Motor nativo en espera. Actívalo cuando lo necesites.';
+          return;
+        }
+        window.addEventListener('pywebviewready', () => this.initNative(), { once: true });
         try {
           const code = `
             self.Module = {
@@ -2972,7 +2979,7 @@
       searchQuery: '',
       resultFilter: 'all',
       activeTab: 'notation',
-      engineOn: true,
+      engineOn: false,
       engineDepth: 14,
       lastEngineResult: null,
       autoplayTimer: null,
