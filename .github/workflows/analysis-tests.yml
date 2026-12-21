@@ -1,0 +1,28 @@
+name: ChessDB analysis tests
+on:
+  push:
+    paths:
+      - "ChessDB_Studio_Windows_Project/**"
+  pull_request:
+    paths:
+      - "ChessDB_Studio_Windows_Project/**"
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test analysis metrics
+        working-directory: ChessDB_Studio_Windows_Project
+        run: node test_analysis_core.js
+      - name: Extract and syntax-check desktop interface JavaScript
+        working-directory: ChessDB_Studio_Windows_Project
+        run: |
+          python check_inline_js.py
+          node --check /tmp/chessdb-inline.js
+      - name: Compile Python bridge
+        working-directory: ChessDB_Studio_Windows_Project
+        run: python -m py_compile app.py check_inline_js.py
