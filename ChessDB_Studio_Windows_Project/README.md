@@ -43,7 +43,7 @@ La aplicación inicia con el motor pausado para no saturar la interfaz durante l
 
 La revisión usa WDL de Stockfish (victoria, tablas y derrota) mediante `UCI_ShowWDL`. Al importar PGN se conservan las etiquetas estándar `WhiteElo` y `BlackElo`. Si no están presentes, el usuario puede introducir ambos ratings en **Ajuste por rating** dentro del informe.
 
-Cuando se conocen los dos ratings, el sistema conserva la tasa de tablas de Stockfish y ajusta las probabilidades relativas de victoria/derrota según el diferencial Elo entre los jugadores. Después calcula la pérdida de puntos esperados (PE) entre la posición anterior y posterior a la jugada. Si falta uno de los ratings, usa diferencial 0 en lugar de inventar un Elo.
+Cuando se conocen los dos ratings, el sistema conserva la tasa de tablas de Stockfish y ajusta las probabilidades relativas de victoria/derrota según el diferencial Elo entre los jugadores. En concreto, ajusta las odds decisivas con el factor `10^(diferencial_Elo/400)`, vuelve a normalizar victoria/derrota y deja la probabilidad de tablas de Stockfish fija. Después calcula la pérdida de puntos esperados (PE) entre la posición anterior y posterior a la jugada. Si falta uno de los ratings, usa diferencial 0 en lugar de inventar un Elo.
 
 Las categorías normales conservan los umbrales públicos de Chess.com Classification V2:
 - Mejor: 0.00 PE y primera opción del motor.
