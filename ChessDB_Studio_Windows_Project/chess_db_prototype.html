@@ -815,6 +815,33 @@
               Siguiente explicación →
             </button>
           </div>
+
+          <!-- Stockfish continuation lab: dedicated to opening/endgame study -->
+          <div id="academy-engine-panel" class="rounded-xl border border-emerald-800/60 bg-gradient-to-br from-emerald-950/30 to-black p-3 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                  <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                  Stockfish 19 · Laboratorio de continuaciones
+                </p>
+                <p id="coach-engine-status" class="text-[10px] text-zinc-400 mt-1">Motor disponible para analizar esta posición.</p>
+              </div>
+              <span id="coach-engine-eval" class="shrink-0 rounded-md bg-black border border-zinc-700 px-2 py-1 text-sm font-mono-code font-bold text-white">—</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-academy-engine-toggle" type="button" class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700 transition">Activar Stockfish</button>
+              <button id="btn-academy-explore" type="button" disabled class="py-2 rounded-lg bg-emerald-700/40 text-emerald-100/50 text-xs font-bold border border-emerald-800/50 disabled:cursor-not-allowed transition">Explorar continuación</button>
+            </div>
+            <div class="rounded-lg bg-black/70 border border-zinc-800 p-2 space-y-1">
+              <p class="text-[10px] text-zinc-400 uppercase font-bold">Mejor respuesta</p>
+              <p id="coach-engine-best" class="text-sm font-mono-code font-bold text-white">—</p>
+              <p id="coach-engine-pv" class="text-[10px] leading-relaxed text-zinc-400">Activa Stockfish para ver la mejor continuación.</p>
+            </div>
+            <p id="coach-engine-help" class="text-[10px] leading-relaxed text-zinc-400">Completa la línea teórica o la práctica para desbloquear el modo libre. Después podrás mover piezas de ambos colores; Stockfish analizará cada posición y sugerirá la respuesta más fuerte.</p>
+            <button id="btn-academy-return" type="button" class="hidden w-full py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-bold text-white transition">
+              <i data-lucide="undo-2" class="w-3.5 h-3.5 inline-block mr-1"></i>Volver a la línea de apertura
+            </button>
+          </div>
         </div>
       </div>
     </section>
