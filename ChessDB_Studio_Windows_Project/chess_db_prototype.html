@@ -2710,14 +2710,15 @@
           const playedUci = window.ChessDBAnalysis.uciFromMove(move);
           const isNearBest = playedUci === bestmove || winLoss <= 1.0;
           const sacrificeIsExposed = opponentCapturesOffered.length > 0 || attackedByOpponent;
-          const brilliantSacrifice = !isBook &&
-            !!movedPiece &&
-            pieceValues[pieceType] >= 3 &&
-            sacrificeIsExposed &&
-            isNearBest &&
-            winAfterPlayer >= 45 &&
-            winBeforePlayer < 95 &&
-            !String(move.san || "").endsWith("#");
+          const brilliantSacrifice = !!movedPiece && window.ChessDBAnalysis.isBrilliantCandidate({
+            isBook,
+            pieceValue: pieceValues[pieceType],
+            exposed: sacrificeIsExposed,
+            nearBest: isNearBest,
+            winAfter: winAfterPlayer,
+            winBefore: winBeforePlayer,
+            isCheckmate: String(move.san || "").endsWith("#")
+          });
           const greatSwing = !isBook && !brilliantSacrifice && isNearBest &&
             ((winBeforePlayer <= 40 && winAfterPlayer >= 48) ||
              (winBeforePlayer <= 58 && winAfterPlayer >= 68 && winAfterPlayer - winBeforePlayer >= 8));
