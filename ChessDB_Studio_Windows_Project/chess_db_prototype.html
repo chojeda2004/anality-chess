@@ -2758,6 +2758,17 @@
           const winAfterWhite = window.ChessDBAnalysis.winPercent(afterWhite);
           const accuracy = window.ChessDBAnalysis.moveAccuracy(winBeforePlayer, winAfterPlayer);
           const winLoss = Math.max(0, winBeforePlayer - winAfterPlayer);
+
+          // Stockfish WDL is read from the side-to-move perspective.
+          // After the played move, invert the opponent's expected points.
+          const expectedPointsBefore = expectedPointsForSideToMove(positions[i], fens[i]);
+          const opponentExpectedAfter = expectedPointsForSideToMove(positions[i + 1], fens[i + 1]);
+          const expectedPointsAfter = opponentExpectedAfter === null ? null : 1 - opponentExpectedAfter;
+          if (expectedPointsBefore === null || expectedPointsAfter === null) {
+            throw new Error("Stockfish no devolvió puntos esperados válidos en la jugada " + (i + 1) + ".");
+          }
+          const expectedPointsLoss = Math.max(0, expectedPointsBefore - expectedPointsAfter);
+
           const bestmove = positions[i].bestmove || "";
           const bestSan = sanFromReviewUci(fens[i], bestmove);
           const bestVariation = variationSanFromReviewUci(fens[i], positions[i].pv || []);
@@ -2774,56 +2785,114 @@
             afterState.board[reply.fromR][reply.fromC] &&
             afterState.board[reply.fromR][reply.fromC][0] === opponentColor
           );
-          // Also detect a hanging piece attacked by an opponent piece even when
-          // the capture is not legal immediately (for example, the opponent is in check).
-          const attackedByOpponent = afterState.board.some((rank, fromR) => rank.some((piece, fromC) =>
-            !!piece && piece[0] === opponentColor && piece[1] !== "K" &&
-            pieceAttacksSquareDirect(afterState.board, fromR, fromC, move.toR, move.toC)
-          ));
-          const playedUci = window.ChessDBAnalysis.uciFromMove(move);
-          const isNearBest = playedUci === bestmove || winLoss <= 1.0;
-          const sacrificeIsExposed = opponentCapturesOffered.length > 0 || attackedByOpponent;
-          const brilliantSacrifice = !!movedPiece && window.ChessDBAnalysis.isBrilliantCandidate({
-            isBook,
-            pieceValue: pieceValues[pieceType],
-            exposed: sacrificeIsExposed,
-            nearBest: isNearBest,
-            winAfter: winAfterPlayer,
-            winBefore: winBeforePlayer,
-            isCheckmate: String(move.san || "").endsWith("#")
-          });
-          const greatSwing = !isBook && !brilliantSacrifice && isNearBest &&
-            ((winBeforePlayer <= 40 && winAfterPlayer >= 48) ||
-             (winBeforePlayer <= 58 && winAfterPlayer >= 68 && winAfterPlayer - winBeforePlayer >= 8));
           const opponentBestmove = positions[i + 1].bestmove || "";
           const opponentBestCapture = opponentCapturesOffered.some(reply =>
             window.ChessDBAnalysis.uciFromMove(reply) === opponentBestmove
           );
+          const playedUci = window.ChessDBAnalysis.uciFromMove(move);
+          const isBestUci = !!bestmove && playedUci === bestmove;
+          const isNearBest = isBestUci || expectedPointsLoss <= 0.01;
+
+          const playedProfile = tacticalProfileAfterMove(beforeState, move, moverColor);
+          let bestProfile = null;
+          try {
+            const bestMoveObject = parseUCI(beforeState, bestmove);
+            if (bestMoveObject) bestProfile = tacticalProfileAfterMove(beforeState, bestMoveObject, moverColor);
+          } catch (e) {}
+          const bestMoveHasSameThreat = !!bestProfile &&
+            playedProfile.kinds.some(kind => bestProfile.kinds.includes(kind));
+          const secondBest = positions[i].second_best || null;
+          const secondBestExpected = secondBest
+            ? window.ChessDBAnalysis.expectedPointsFromWdl(secondBest.wdl)
+            : null;
+          const bestLineGap = secondBestExpected === null
+            ? 0
+            : Math.max(0, expectedPointsBefore - secondBestExpected);
+
+          const sacrificeIsExposed = !!movedPiece &&
+            pieceValues[pieceType] >= 3 &&
+            (playedProfile.sacrificeExposed || opponentCapturesOffered.length > 0);
+          const brilliantSacrifice = window.ChessDBAnalysis.isBrilliantCandidate({
+            isBook,
+            pieceValue: pieceValues[pieceType],
+            exposed: sacrificeIsExposed,
+            nearBest: isNearBest,
+            expectedPointsBefore,
+            expectedPointsAfter,
+            isCheckmate: String(move.san || "").endsWith("#")
+          });
+          const greatSwing = window.ChessDBAnalysis.isGreatCandidate({
+            isBook,
+            brilliant: brilliantSacrifice,
+            isBest: isBestUci,
+            expectedPointsLoss,
+            bestLineGap
+          });
+          const isCapture = !!move.captured || !!move.isEP;
+          const isRetreat = isRetreatMove(move, moverColor);
+          const trickyMove = window.ChessDBAnalysis.isTrickyCandidate({
+            isBook,
+            brilliant: brilliantSacrifice,
+            great: greatSwing,
+            expectedPointsLoss,
+            tacticalThreat: playedProfile.tacticalThreat || sacrificeIsExposed,
+            isCapture,
+            isRetreat,
+            bestMoveHasSameThreat
+          });
+          const previousOpponentLoss = rows.length
+            ? Number(rows[rows.length - 1].expectedPointsLoss || 0)
+            : 0;
+          const bestMoveIsTactical = !!bestSan &&
+            (bestSan.includes("x") || /[+#]/.test(bestSan) || (bestProfile && bestProfile.tacticalThreat));
+          const missedOpportunity = window.ChessDBAnalysis.isMissCandidate({
+            previousOpponentLoss,
+            bestExpectedPoints: expectedPointsBefore,
+            actualExpectedPoints: expectedPointsAfter,
+            bestMoveIsTactical
+          });
+
           const classification = window.ChessDBAnalysis.classifyMove(move, {
-            accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer,
-            bestmove, brilliant: brilliantSacrifice, great: greatSwing
+            accuracy,
+            winLoss,
+            winBefore: winBeforePlayer,
+            winAfter: winAfterPlayer,
+            expectedPointsLoss,
+            bestmove,
+            brilliant: brilliantSacrifice,
+            great: greatSwing,
+            tricky: trickyMove,
+            missed: missedOpportunity
           }, isBook);
 
-          const explicit = nagToBadgeKey(move.nag);
-          const badge = ["brilliant", "great"].includes(classification.badge)
-            ? classification.badge
-            : (explicit || classification.badge);
-          const tacticalBest = tacticalMotifs.length > 0 || (!!bestSan && (bestSan.includes("x") || /[+#]$/.test(bestSan)));
+          // Use the engine's analysis result as the primary classification.
+          // PGN ! / ? annotations remain visible in the notation, but do not
+          // override the PE-based classification.
+          const badge = classification.badge;
+          const tacticalBest = tacticalMotifs.length > 0 ||
+            (!!bestSan && (bestSan.includes("x") || /[+#]/.test(bestSan)));
           const pieceNames = { P: "peón", N: "caballo", B: "alfil", R: "torre", Q: "dama" };
           const explanation = brilliantSacrifice
             ? "¡Brillante! Sacrificio de " + (pieceNames[pieceType] || "pieza") +
-              ": la pieza queda atacada o puede capturarse, pero Stockfish mantiene la posición favorable. " +
-              (opponentBestCapture ? "La mejor respuesta acepta el sacrificio." : "La mejor respuesta no logra refutar la idea.")
+              ": la pieza puede capturarse, pero la evaluación de puntos esperados se mantiene favorable. " +
+              (opponentBestCapture ? "La mejor respuesta acepta el sacrificio." : "Capturarla no refuta la idea.")
             : greatSwing
-              ? "Gran jugada: encuentras una continuación crítica que cambia significativamente las posibilidades de la posición."
-              : tacticalBest && !classification.isBest && winLoss >= 3
-                ? "La mejor línea contenía " + (tacticalMotifs.join(", ") || "una captura o jaque táctico") + " (" + bestSan + ")."
-                : classification.missedWin
-                  ? "La jugada dejó escapar una posición prácticamente ganada."
-                  : bestSan && !classification.isBest && winLoss >= 2
-                    ? "La alternativa más precisa era " + bestSan + "."
-                    : "";
-
+              ? "¡Genial! Encontraste la única continuación claramente buena: la segunda mejor línea pierde " +
+                bestLineGap.toFixed(2) + " PE adicionales."
+              : trickyMove
+                ? "¡Astuta! Creas " + (playedProfile.givesCheck ? "una amenaza de jaque" :
+                  playedProfile.attackedTargets >= 2 ? "una amenaza doble" :
+                  sacrificeIsExposed ? "un sacrificio incómodo" : "una amenaza táctica") +
+                  " que obliga al rival a responder con precisión; la mejor jugada del motor no plantea la misma amenaza."
+                : missedOpportunity
+                  ? "¡Omisión! El rival dejó escapar una oportunidad. " + bestSan +
+                    " permitía alcanzar al menos 0.75 PE, pero la jugada realizada dejó la posición en " +
+                    expectedPointsAfter.toFixed(2) + " PE."
+                  : tacticalBest && !classification.isBest && winLoss >= 3
+                    ? "La mejor línea contenía " + (tacticalMotifs.join(", ") || "una captura o jaque táctico") + " (" + bestSan + ")."
+                    : expectedPointsLoss > 0
+                      ? "Pérdida de " + expectedPointsLoss.toFixed(2) + " PE. La alternativa principal era " + (bestSan || "la continuación del motor") + "."
+                      : "";
           move.cpl = Math.max(0, Math.round(beforePov - afterPov));
           move.evalCp = afterWhite;
           move.scoreBefore = beforeWhite;
