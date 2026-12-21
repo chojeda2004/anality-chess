@@ -483,12 +483,33 @@
                 <div class="flex items-center gap-1.5">
                   <select id="review-depth-select" class="rounded-md bg-black border border-zinc-700 px-2 py-1 text-[10px] text-white">
                     <option value="10">Rápido · profundidad 10</option>
-                    <option value="14" selected>Equilibrado · profundidad 14</option>
-                    <option value="18">Profundo · profundidad 18</option>
+                    <option value="14">Equilibrado · profundidad 14</option>
+                    <option value="18" selected>Profundo · profundidad 18</option>
+                    <option value="22">Máximo local · profundidad 22</option>
                   </select>
                   <button id="btn-review-run" type="button" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-red-600 hover:bg-red-500 text-white">Analizar</button>
                 </div>
               </div>
+              <details id="review-rating-settings" class="rounded-lg bg-black/60 border border-zinc-800 px-2.5 py-2">
+                <summary class="cursor-pointer text-[10px] font-semibold text-zinc-300 hover:text-white">
+                  Ajuste por rating (PE estilo Chess.com)
+                </summary>
+                <div class="grid grid-cols-2 gap-2 pt-2">
+                  <label class="text-[9px] text-zinc-400">
+                    Elo de blancas
+                    <input id="review-white-elo" type="number" min="100" max="4000" step="1" placeholder="PGN / manual"
+                      class="mt-1 w-full rounded-md bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-white"/>
+                  </label>
+                  <label class="text-[9px] text-zinc-400">
+                    Elo de negras
+                    <input id="review-black-elo" type="number" min="100" max="4000" step="1" placeholder="PGN / manual"
+                      class="mt-1 w-full rounded-md bg-zinc-950 border border-zinc-700 px-2 py-1.5 text-[11px] text-white"/>
+                  </label>
+                </div>
+                <p id="review-rating-help" class="pt-1 text-[9px] leading-relaxed text-zinc-500">
+                  Se importan los ratings WhiteElo/BlackElo del PGN. Si faltan, puedes introducirlos aquí. Sin ambos ratings se usa diferencial 0.
+                </p>
+              </details>
               <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 <div id="review-progress-bar" class="h-full bg-red-500 transition-all" style="width:0%"></div>
               </div>
@@ -2303,6 +2324,11 @@
       return parts[0];
     }
 
+    function parsePGNPlayerRating(rawValue) {
+      const rating = Number(String(rawValue || "").trim());
+      return Number.isInteger(rating) && rating >= 100 && rating <= 4000 ? rating : null;
+    }
+
     function parsePGNText(rawText) {
       const games = [];
       const blocks = rawText.trim().split(/\n\s*\n(?=\s*\[)/);
@@ -2363,6 +2389,8 @@
         games.push({
           id: 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           white: headers.White || 'Blancas', black: headers.Black || 'Negras',
+          whiteElo: parsePGNPlayerRating(headers.WhiteElo),
+          blackElo: parsePGNPlayerRating(headers.BlackElo),
           event: headers.Event || 'Partida importada', site: headers.Site || '—',
           date: headers.Date || '2026', eco: headers.ECO || '—',
           opening: headers.Opening || 'Apertura personalizada', result: headers.Result || '*',
@@ -2637,9 +2665,27 @@
       return turn === "w" ? Number(score) : -Number(score);
     }
 
-    function expectedPointsForSideToMove(info, fen) {
+    function getReviewPlayerRating(game, color) {
+      const id = color === "w" ? "review-white-elo" : "review-black-elo";
+      const input = document.getElementById(id);
+      const inputValue = input ? String(input.value || "").trim() : "";
+      const sourceValue = inputValue !== ""
+        ? Number(inputValue)
+        : Number(game && (color === "w" ? game.whiteElo : game.blackElo));
+      return Number.isInteger(sourceValue) && sourceValue >= 100 && sourceValue <= 4000
+        ? sourceValue : null;
+    }
+
+    function getReviewRatingDiff(game, sideToMove) {
+      const whiteRating = getReviewPlayerRating(game, "w");
+      const blackRating = getReviewPlayerRating(game, "b");
+      if (whiteRating === null || blackRating === null) return 0;
+      return sideToMove === "w" ? whiteRating - blackRating : blackRating - whiteRating;
+    }
+
+    function expectedPointsForSideToMove(info, fen, ratingDiff = 0) {
       if (!info || info.error) return null;
-      const fromWdl = window.ChessDBAnalysis.expectedPointsFromWdl(info.wdl);
+      const fromWdl = window.ChessDBAnalysis.expectedPointsFromWdl(info.wdl, ratingDiff);
       if (fromWdl !== null) return fromWdl;
       // Resolve terminal positions explicitly (checkmate = 0, stalemate = 0.5
       // for the side to move) before using a score-only fallback.
@@ -2823,7 +2869,7 @@
 
     function queueSelectedGameAnalysis(game = getActiveGame()) {
       if (!game || appState.appMode !== "db" || !Array.isArray(game.moves) || !game.moves.length) return;
-      if (game.analysis && game.analysis.version === 4 &&
+      if (game.analysis && game.analysis.version === 5 &&
           game.analysis.analyzedMoves === game.moves.length) return;
       pendingReviewGameId = game.id;
       const status = document.getElementById("review-engine-status");
@@ -2880,7 +2926,7 @@
       try {
         const fens = [game.startFen || START_FEN, ...game.moves.map(move => move.fenAfter)];
         const depthSelect = document.getElementById("review-depth-select");
-        const depth = depthSelect ? Number(depthSelect.value) : 14;
+        const depth = depthSelect ? Number(depthSelect.value) : 18;
         const positions = [];
         const batchSize = sfController.nativeMode ? 6 : 1;
         const controlText = String(game.timeControl || "").split(":")[0];
@@ -2941,8 +2987,11 @@
 
           // Stockfish WDL is read from the side-to-move perspective.
           // After the played move, invert the opponent's expected points.
-          const expectedPointsBefore = expectedPointsForSideToMove(positions[i], fens[i]);
-          const opponentExpectedAfter = expectedPointsForSideToMove(positions[i + 1], fens[i + 1]);
+          const moverRatingDiff = getReviewRatingDiff(game, moverColor);
+          const opponentColorForRating = moverColor === "w" ? "b" : "w";
+          const opponentRatingDiff = getReviewRatingDiff(game, opponentColorForRating);
+          const expectedPointsBefore = expectedPointsForSideToMove(positions[i], fens[i], moverRatingDiff);
+          const opponentExpectedAfter = expectedPointsForSideToMove(positions[i + 1], fens[i + 1], opponentRatingDiff);
           const expectedPointsAfter = opponentExpectedAfter === null ? null : 1 - opponentExpectedAfter;
           if (expectedPointsBefore === null || expectedPointsAfter === null) {
             throw new Error("Stockfish no devolvió puntos esperados válidos en la jugada " + (i + 1) + ".");
@@ -2983,7 +3032,7 @@
             playedProfile.kinds.some(kind => bestProfile.kinds.includes(kind));
           const secondBest = positions[i].second_best || null;
           const secondBestExpected = secondBest
-            ? window.ChessDBAnalysis.expectedPointsFromWdl(secondBest.wdl)
+            ? window.ChessDBAnalysis.expectedPointsFromWdl(secondBest.wdl, moverRatingDiff)
             : null;
           const bestLineGap = secondBestExpected === null
             ? 0
@@ -3148,8 +3197,9 @@
           name: sfController.nativeMode ? "Stockfish nativo" : "Stockfish WASM",
           depth,
           analyzedAt: new Date().toISOString(),
-          version: 4
+          version: 5
         };
+        game.analysis = window.ChessDBAnalysis.summarize(rows, game);
         game.analyzed = true;
         game.analyzedAt = new Date().toLocaleDateString("es-ES");
         saveGamesToStorage();
@@ -3232,9 +3282,25 @@
     }
 
     function renderReviewDashboard(game) {
-      const analysis = game && game.analysis && game.analysis.version === 4 ? game.analysis : null;
+      const analysis = game && game.analysis && game.analysis.version === 5 ? game.analysis : null;
       const phaseIds = ["opening", "middlegame", "endgame"];
       const format = value => value && Number.isFinite(value.accuracy) ? value.accuracy.toFixed(1) + "%" : "—";
+      const whiteEloInput = document.getElementById("review-white-elo");
+      const blackEloInput = document.getElementById("review-black-elo");
+      if (whiteEloInput && document.activeElement !== whiteEloInput) {
+        whiteEloInput.value = Number.isInteger(game && game.whiteElo) ? String(game.whiteElo) : "";
+      }
+      if (blackEloInput && document.activeElement !== blackEloInput) {
+        blackEloInput.value = Number.isInteger(game && game.blackElo) ? String(game.blackElo) : "";
+      }
+      const ratingHelp = document.getElementById("review-rating-help");
+      if (ratingHelp) {
+        const hasWhite = Number.isInteger(game && game.whiteElo);
+        const hasBlack = Number.isInteger(game && game.blackElo);
+        ratingHelp.textContent = hasWhite && hasBlack
+          ? "Ratings detectados en el PGN. Diferencial: " + (game.whiteElo - game.blackElo) + " Elo. El ajuste PE es una aproximación documentada, no el algoritmo privado CAPS2."
+          : "Se importan WhiteElo/BlackElo si existen. Añade ambos ratings para ajustar los puntos esperados; si faltan, se asume diferencial 0.";
+      }
 
       const whiteName = document.getElementById("review-accuracy-white-name");
       const blackName = document.getElementById("review-accuracy-black-name");
@@ -3252,7 +3318,7 @@
       if (whiteBar) whiteBar.style.width = wOverall && Number.isFinite(wOverall.accuracy) ? wOverall.accuracy + "%" : "0%";
       if (blackBar) blackBar.style.width = bOverall && Number.isFinite(bOverall.accuracy) ? bOverall.accuracy + "%" : "0%";
       if (method) method.textContent = analysis
-        ? "Precisión Win% estilo Lichess. " + analysis.analyzedMoves + " jugadas evaluadas."
+        ? "Precisión Win% estilo Lichess. Clasificación PE con ajuste Elo aproximado. " + analysis.analyzedMoves + " jugadas evaluadas."
         : "El análisis automático calculará la precisión de ambos jugadores al cargar Stockfish.";
 
       phaseIds.forEach(phase => {
@@ -3361,7 +3427,7 @@
       }
       const historyBox = document.getElementById("review-history-summary");
       if (historyBox) {
-        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 4).slice(0, 10);
+        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 5).slice(0, 10);
         if (!analyzed.length) {
           historyBox.textContent = "El historial de rendimiento se formará conforme analices más partidas.";
         } else {
@@ -3827,7 +3893,7 @@
               <div class="text-[11px] text-zinc-400 truncate flex items-center gap-1.5">
                 <span class="font-mono-code text-red-400 font-semibold">${escapeHtml(g.eco)}</span>
                 <span class="truncate">• ${escapeHtml(g.event)}</span>
-                ${g.analysis && g.analysis.version === 4 && g.report ? `<span class="px-1.5 py-0.2 rounded bg-red-600/20 text-red-300 border border-red-700/40 text-[9px] font-mono-code shrink-0">${g.report.w.accuracy}%/${g.report.b.accuracy}%</span>` : ''}
+                ${g.analysis && g.analysis.version === 5 && g.report ? `<span class="px-1.5 py-0.2 rounded bg-red-600/20 text-red-300 border border-red-700/40 text-[9px] font-mono-code shrink-0">${g.report.w.accuracy}%/${g.report.b.accuracy}%</span>` : ''}
               </div>
               <button type="button" data-delete-id="${g.id}" title="Eliminar partida" class="delete-game-btn opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-600/30 text-zinc-400 hover:text-white transition shrink-0">
                 <i data-lucide="trash-2" class="w-3 h-3"></i>
@@ -4181,7 +4247,7 @@
         return;
       }
       const game = getActiveGame();
-      const row = game && game.analysis && game.analysis.version === 4 &&
+      const row = game && game.analysis && game.analysis.version === 5 &&
         game.analysis.moves ? game.analysis.moves[appState.ply] : null;
       if (!row || !row.bestmove) {
         renderArrow(null);
@@ -4289,7 +4355,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        const rep = activeGame.analysis && activeGame.analysis.version === 4 ? activeGame.report : null;
+        const rep = activeGame.analysis && activeGame.analysis.version === 5 ? activeGame.report : null;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
@@ -4458,7 +4524,7 @@
     function renderStoredPositionEvaluation() {
       if (appState.appMode !== 'db' || appState.exploration) return;
       const game = getActiveGame();
-      const analysis = game && game.analysis && game.analysis.version === 4 ? game.analysis : null;
+      const analysis = game && game.analysis && game.analysis.version === 5 ? game.analysis : null;
       const rows = analysis && Array.isArray(analysis.moves) ? analysis.moves : [];
       const evalBlack = document.getElementById('eval-black');
       const evalLabel = document.getElementById('eval-label');
