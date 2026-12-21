@@ -3188,6 +3188,46 @@
       else if (appState.activeTab === 'coach') renderCoach();
     }
 
+    function updateExplorationButton() {
+      const button = document.getElementById('btn-analysis-variation');
+      if (!button) return;
+      const label = button.querySelector('span');
+      const active = appState.appMode === 'db' && !!appState.exploration;
+      if (label) label.textContent = active ? 'Volver a partida' : 'Probar jugadas';
+      button.title = active
+        ? 'Descartar la línea de prueba y volver al PGN original'
+        : 'Probar jugadas sin modificar el PGN original';
+      button.className = active
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs text-white border border-emerald-500 transition'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-xs text-emerald-100 border border-emerald-700/70 transition';
+    }
+
+    function toggleAnalysisExploration() {
+      if (appState.appMode !== 'db') {
+        showToast('El modo de prueba está disponible en Base & Análisis.');
+        return;
+      }
+      if (appState.exploration) {
+        appState.exploration = null;
+        appState.lastEngineResult = null;
+        showToast('Volviste a la partida original. El PGN no fue modificado.');
+      } else {
+        appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
+        appState.lastEngineResult = null;
+        appState.selectedSq = null;
+        if (sfController.ready) {
+          appState.engineOn = true;
+          const engineToggle = document.getElementById('btn-toggle-engine');
+          if (engineToggle) {
+            engineToggle.textContent = 'Activo';
+            engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition';
+          }
+        }
+        showToast('Línea de prueba activada. Tus jugadas no cambian el PGN original.');
+      }
+      renderAll();
+    }
+
     function switchTab(tabName) {
       appState.activeTab = tabName;
       document.querySelectorAll('.tab-btn').forEach(b => {
@@ -3599,6 +3639,45 @@
         </defs>
         <line x1="${x1}" y1="${y1}" x2="${tx}" y2="${ty}" stroke="${color}" stroke-width="14" stroke-linecap="round" marker-end="url(#arrowhead)" />
       `;
+    }
+
+    function renderArrowSet(moves) {
+      const svg = document.getElementById('board-arrows');
+      const colors = ['rgba(34,197,94,0.88)', 'rgba(59,130,246,0.84)', 'rgba(245,158,11,0.84)'];
+      const valid = (moves || []).filter(Boolean).slice(0, 3);
+      if (!valid.length) { svg.innerHTML = ''; return; }
+      const mapCoord = (r, c) => [(appState.flipped ? 7 - c : c) * 100 + 50, (appState.flipped ? 7 - r : r) * 100 + 50];
+      const defs = colors.map((color, i) =>
+        '<marker id="analysis-arrow-' + i + '" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">' +
+        '<polygon points="0 0, 6 3, 0 6" fill="' + color + '"/></marker>'
+      ).join('');
+      const lines = valid.map((move, index) => {
+        const [x1,y1] = mapCoord(move.fromR, move.fromC);
+        const [x2,y2] = mapCoord(move.toR, move.toC);
+        const angle = Math.atan2(y2-y1,x2-x1);
+        const tx = x2 - Math.cos(angle)*14, ty = y2 - Math.sin(angle)*14;
+        return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + tx + '" y2="' + ty +
+          '" stroke="' + colors[index] + '" stroke-width="12" stroke-linecap="round" marker-end="url(#analysis-arrow-' + index + ')"/>';
+      }).join('');
+      svg.innerHTML = '<defs>' + defs + '</defs>' + lines;
+    }
+
+    function renderStoredBestMoveArrow(state) {
+      if (appState.appMode === 'academy' || appState.engineOn || appState.exploration) return;
+      const game = getActiveGame();
+      const row = game && game.analysis && game.analysis.version === 2 &&
+        game.analysis.moves ? game.analysis.moves[appState.ply] : null;
+      if (!row || !row.bestmove) {
+        renderArrow(null);
+        return;
+      }
+      try {
+        const best = parseUCI(state, row.bestmove);
+        if (best) renderArrow(best, 'rgba(34,197,94,0.88)');
+        else renderArrow(null);
+      } catch (e) {
+        renderArrow(null);
+      }
     }
 
     function renderNotation(state) {
