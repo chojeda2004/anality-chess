@@ -410,9 +410,9 @@
     </section>
 
     <!-- Right Column: Notation, Stockfish 19 Engine, Reference Tree & Tutor Coach -->
-    <section class="lg:col-span-4 bg-[#101014] border border-red-900/40 rounded-xl flex flex-col overflow-hidden lg:max-h-[calc(100vh-5.5rem)]">
+    <section class="lg:col-span-4 bg-[#101014] border border-red-900/40 rounded-xl flex flex-col min-h-0 overflow-hidden lg:h-[calc(100vh-5.5rem)] lg:max-h-[calc(100vh-5.5rem)]">
       <!-- Tabs -->
-      <div class="grid grid-cols-4 border-b border-red-900/40 bg-black/60 text-[11px] font-semibold">
+      <div class="grid grid-cols-4 shrink-0 border-b border-red-900/40 bg-black/60 text-[11px] font-semibold">
         <button type="button" data-tab="notation" class="tab-btn py-2.5 px-1.5 flex items-center justify-center gap-1 border-b-2 border-red-500 text-white transition">
           <i data-lucide="list-ordered" class="w-3.5 h-3.5 text-red-400"></i>
           <span>Notación</span>
@@ -432,7 +432,7 @@
       </div>
 
       <!-- Tab 1: Notation & Comments -->
-      <div id="panel-notation" class="tab-panel flex-1 flex flex-col overflow-hidden">
+      <div id="panel-notation" class="tab-panel flex-1 min-h-0 flex flex-col overflow-hidden">
         <!-- Chess.com Style Review Coach Bar -->
         <div class="p-2.5 border-b border-red-900/40 bg-black/70 space-y-2">
           <div class="flex items-center justify-between gap-2">
@@ -445,21 +445,8 @@
               <span>Reanalizar</span>
             </button>
           </div>
-          <div id="review-coach-card" class="hidden rounded-xl bg-[#16161c] border border-zinc-800 p-2.5 space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span id="review-badge-icon" class="w-6 h-6 rounded-full flex items-center justify-center shrink-0"></span>
-                <span id="review-move-title" class="text-xs font-bold text-white truncate">—</span>
-              </div>
-              <span id="review-eval-pill" class="text-[11px] font-mono-code font-bold px-2 py-0.5 rounded bg-black text-white border border-zinc-700 shrink-0">0.00</span>
-            </div>
-            <p id="review-move-desc" class="text-[11px] text-zinc-300 leading-snug">—</p>
-            <div id="review-variation-list" class="text-[10px] text-zinc-400 leading-relaxed"></div>
-            <button id="btn-review-variations" type="button" class="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold text-white">Comparar 3 variantes</button>
-          </div>
-
           <!-- Accuracy % & Improvement Coach Summary -->
-          <div id="accuracy-report-box" class="rounded-xl bg-[#0e0e13] border border-red-900/50 p-2.5 space-y-2">
+          <div id="accuracy-report-box" class="shrink-0 rounded-xl bg-[#0e0e13] border border-red-900/50 p-2.5 space-y-2">
             <div class="grid grid-cols-2 gap-2">
               <div class="bg-black/80 rounded-lg p-2 border border-zinc-800">
                 <div class="flex items-center justify-between gap-1">
@@ -481,6 +468,11 @@
               </div>
             </div>
 
+            <button id="btn-toggle-review-dashboard" type="button" aria-expanded="false" class="w-full flex items-center justify-between rounded-lg bg-black/70 border border-zinc-800 px-2.5 py-1.5 text-[10px] font-semibold text-zinc-300 hover:text-white transition">
+              <span id="label-toggle-review-dashboard">Mostrar resumen completo del análisis</span>
+              <i id="icon-toggle-review-dashboard" data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+            </button>
+            <div id="review-report-details" class="hidden max-h-[38vh] overflow-y-auto custom-scroll pr-1 space-y-2">
             <div id="review-dashboard" class="space-y-2 border-t border-zinc-800 pt-2">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div>
@@ -600,17 +592,74 @@
                 </button>
               </div>
             </div>
+            </div>
           </div>
         </div>
 
-        <div id="move-list" class="flex-1 overflow-y-auto custom-scroll p-3 max-h-60 lg:max-h-none">
-          <!-- Populated dynamically -->
+        <div id="notation-workspace" class="grid grid-cols-1 sm:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] gap-2 flex-1 min-h-0 overflow-hidden p-2">
+          <div id="move-list" class="min-h-0 overflow-y-auto custom-scroll rounded-lg bg-black/30 border border-zinc-800 p-2">
+            <!-- Populated dynamically -->
+          </div>
+
+          <aside id="review-explanation-panel" class="min-h-0 overflow-y-auto custom-scroll rounded-lg bg-[#111116] border border-red-900/40 p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+              <div>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-red-300">Explicación de la jugada</p>
+                <p class="text-[9px] text-zinc-500">Selecciona una jugada de la notación</p>
+              </div>
+              <i data-lucide="book-open-check" class="w-4 h-4 text-red-400"></i>
+            </div>
+            <div id="review-explanation-empty" class="rounded-lg border border-dashed border-zinc-700 bg-black/40 p-3 space-y-2">
+              <p class="text-xs font-bold text-white">¿Por qué recibió esa clasificación?</p>
+              <p class="text-[11px] leading-relaxed text-zinc-400">Haz clic en una jugada de la columna izquierda. Aquí verás qué encontró Stockfish, por qué fue brillante, buena, imprecisa o un error, y cuál era la mejor alternativa.</p>
+            </div>
+            <div id="review-coach-card" class="hidden rounded-lg bg-[#16161c] border border-zinc-800 p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span id="review-badge-icon" class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-[11px] font-black"></span>
+                  <div class="min-w-0">
+                    <p class="text-[9px] uppercase tracking-wider text-zinc-500">Clasificación</p>
+                    <p id="review-move-title" class="text-xs font-bold text-white break-words">—</p>
+                  </div>
+                </div>
+                <span id="review-eval-pill" class="text-[10px] font-mono-code font-bold px-2 py-1 rounded bg-black text-white border border-zinc-700 shrink-0">— PE</span>
+              </div>
+
+              <div class="rounded-lg bg-black/60 border border-zinc-800 p-2 space-y-1">
+                <p class="text-[9px] font-bold uppercase tracking-wider text-emerald-300">Qué significa esta etiqueta</p>
+                <p id="review-category-guide" class="text-[10px] text-zinc-300 leading-relaxed">—</p>
+              </div>
+
+              <div class="space-y-1">
+                <p class="text-[9px] font-bold uppercase tracking-wider text-zinc-400">Qué pasó en esta posición</p>
+                <p id="review-move-desc" class="text-[11px] text-zinc-200 leading-relaxed">—</p>
+              </div>
+
+              <div class="grid grid-cols-2 gap-1.5">
+                <div class="rounded-md bg-black/70 border border-zinc-800 p-2">
+                  <p class="text-[8px] uppercase text-zinc-500">Puntos esperados</p>
+                  <p id="review-pe-detail" class="text-[10px] font-mono-code font-bold text-white mt-1">—</p>
+                </div>
+                <div class="rounded-md bg-black/70 border border-zinc-800 p-2">
+                  <p class="text-[8px] uppercase text-zinc-500">Precisión de jugada</p>
+                  <p id="review-accuracy-detail" class="text-[10px] font-mono-code font-bold text-white mt-1">—</p>
+                </div>
+              </div>
+
+              <div class="rounded-md bg-emerald-950/20 border border-emerald-900/50 p-2 space-y-1">
+                <p class="text-[9px] uppercase tracking-wider text-emerald-300 font-bold">Mejor alternativa del motor</p>
+                <p id="review-best-detail" class="text-xs font-mono-code font-bold text-white">—</p>
+              </div>
+              <div id="review-variation-list" class="text-[10px] text-zinc-400 leading-relaxed break-words"></div>
+              <button id="btn-review-variations" type="button" class="w-full px-2 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold text-white transition">Comparar 3 variantes</button>
+            </div>
+          </aside>
         </div>
 
         <!-- Annotation & Comment Editor -->
-        <div class="border-t border-red-900/40 p-3 bg-black/60 space-y-2">
-          <div id="move-label-tools" class="space-y-1.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">Etiquetar jugada (Estilo Chess.com)</span>
+        <div class="shrink-0 border-t border-red-900/40 p-2 bg-black/60 space-y-1.5">
+          <details id="move-label-tools" class="space-y-1.5">
+            <summary class="cursor-pointer list-none text-[10px] font-bold uppercase tracking-wider text-zinc-400 hover:text-white">Etiquetar jugada (Estilo Chess.com)</summary>
             <div class="flex flex-wrap items-center gap-1" id="nag-buttons">
               <button type="button" data-nag="!!" data-badge="brilliant" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#1bada6]/20 hover:bg-[#1bada6] text-[#2dd4bf] hover:text-white border border-[#1bada6]/50 transition" title="Brillante">!!</button>
               <button type="button" data-nag="!" data-badge="great" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#5c8bb0]/20 hover:bg-[#5c8bb0] text-sky-300 hover:text-white border border-[#5c8bb0]/50 transition" title="Genial">!</button>
@@ -626,7 +675,7 @@
               <button type="button" data-nag="🏳️" data-badge="resign" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-zinc-800 hover:bg-zinc-600 text-white border border-zinc-600 transition" title="Abandono de partida">🏳️</button>
               <button type="button" data-nag="" data-badge="" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-mono-code bg-zinc-900 hover:bg-zinc-800 text-zinc-400 border border-zinc-700" title="Quitar símbolo">×</button>
             </div>
-          </div>
+          </details>
           <textarea id="move-comment" rows="2" placeholder="Escribe un comentario para la jugada seleccionada..." class="w-full rounded-lg bg-[#0a0a0d] border border-zinc-800 px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500 resize-none"></textarea>
           <div class="flex items-center gap-2 pt-1">
             <input id="fen-input" type="text" readonly class="flex-1 rounded bg-[#0a0a0d] border border-zinc-800 px-2 py-1 text-[10px] font-mono-code text-zinc-400 truncate" />
@@ -2544,6 +2593,21 @@
         desc: 'El rival abandona la partida.',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16"/><path d="M5 5h12l-2 4.5 2 4.5H5" fill="#ffffff"/></svg>`
       }
+    };
+
+    const MOVE_BADGE_GUIDES = {
+      brilliant: "Se marca como brillante cuando el motor detecta un sacrificio o recurso excepcional que sigue siendo correcto: aunque se exponga material, las respuestas del rival no refutan la idea y la posición se mantiene favorable o jugable.",
+      great: "Se marca como genial cuando encuentras una continuación prácticamente única o claramente superior. La segunda mejor alternativa pierde bastantes más puntos esperados.",
+      tricky: "Es una jugada astuta porque crea una amenaza táctica poco habitual que obliga al rival a responder con precisión. No basta con que sea una jugada rara: debe plantear una idea concreta.",
+      book: "Es una jugada conocida de la teoría de aperturas y coincide con una línea del repertorio. La etiqueta Libro indica teoría, no que sea automáticamente la mejor jugada de toda la posición.",
+      best: "La jugada coincide con la primera opción de Stockfish y prácticamente no pierde puntos esperados frente a la mejor continuación.",
+      excellent: "La jugada conserva casi toda la evaluación de la posición. En este sistema pierde como máximo 0.02 puntos esperados (PE).",
+      good: "La jugada mantiene una posición razonable, aunque existe una alternativa algo más precisa. La pérdida está entre 0.02 y 0.05 PE.",
+      inaccuracy: "La jugada concede una pequeña ventaja al rival o reduce tus opciones. La pérdida está entre 0.05 y 0.10 PE.",
+      mistake: "La jugada empeora claramente la posición y deja escapar parte de la ventaja o facilita el plan rival. La pérdida está entre 0.10 y 0.20 PE.",
+      miss: "El rival había cometido un error antes y existía una continuación táctica para obtener una posición ganadora. La jugada realizada no aprovechó esa oportunidad.",
+      blunder: "Es un error grave: la jugada pierde al menos 0.20 PE y permite una mejora importante del rival, como ganar material o alcanzar una posición mucho mejor.",
+      checkmate: "Esta jugada da jaque mate: el rey rival no puede escapar, bloquear ni capturar la pieza que da jaque."
     };
 
     function nagToBadgeKey(nag) {
