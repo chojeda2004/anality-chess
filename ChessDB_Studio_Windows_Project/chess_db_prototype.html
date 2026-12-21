@@ -2701,12 +2701,19 @@
             afterState.board[reply.fromR][reply.fromC] &&
             afterState.board[reply.fromR][reply.fromC][0] === opponentColor
           );
+          // Also detect a hanging piece attacked by an opponent piece even when
+          // the capture is not legal immediately (for example, the opponent is in check).
+          const attackedByOpponent = afterState.board.some((rank, fromR) => rank.some((piece, fromC) =>
+            !!piece && piece[0] === opponentColor && piece[1] !== "K" &&
+            pieceAttacksSquareDirect(afterState.board, fromR, fromC, move.toR, move.toC)
+          ));
           const playedUci = window.ChessDBAnalysis.uciFromMove(move);
           const isNearBest = playedUci === bestmove || winLoss <= 1.0;
+          const sacrificeIsExposed = opponentCapturesOffered.length > 0 || attackedByOpponent;
           const brilliantSacrifice = !isBook &&
             !!movedPiece &&
             pieceValues[pieceType] >= 3 &&
-            opponentCapturesOffered.length > 0 &&
+            sacrificeIsExposed &&
             isNearBest &&
             winAfterPlayer >= 45 &&
             winBeforePlayer < 95 &&
@@ -2731,8 +2738,8 @@
           const pieceNames = { P: "peón", N: "caballo", B: "alfil", R: "torre", Q: "dama" };
           const explanation = brilliantSacrifice
             ? "¡Brillante! Sacrificio de " + (pieceNames[pieceType] || "pieza") +
-              ": el rival podía capturarla, pero Stockfish mantiene la posición favorable. " +
-              (opponentBestCapture ? "La mejor respuesta acepta el sacrificio." : "La captura no es la mejor respuesta.")
+              ": la pieza queda atacada o puede capturarse, pero Stockfish mantiene la posición favorable. " +
+              (opponentBestCapture ? "La mejor respuesta acepta el sacrificio." : "La mejor respuesta no logra refutar la idea.")
             : greatSwing
               ? "Gran jugada: encuentras una continuación crítica que cambia significativamente las posibilidades de la posición."
               : tacticalBest && !classification.isBest && winLoss >= 3
