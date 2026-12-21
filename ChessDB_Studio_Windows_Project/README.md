@@ -38,7 +38,34 @@ Se recomienda el instalador. Se instala para el usuario actual en `%LOCALAPPDATA
 
 La aplicación inicia con el motor pausado para no saturar la interfaz durante la carga. Stockfish se activa desde la pestaña de motor cuando se necesita analizar.
 
-## Revisión de partidas v3
+
+## Revisión de partidas v4 — precisión y clasificación por puntos esperados
+
+La revisión de partidas usa el resultado WDL de Stockfish (victoria, tablas y derrota) cuando el motor lo ofrece mediante `UCI_ShowWDL`. Los puntos esperados se calculan desde el bando al que le toca jugar: `PE = (victorias + 0.5 × tablas) / total`. La pérdida de PE se calcula comparando los puntos esperados antes de la jugada con los puntos esperados del mismo jugador después de ella.
+
+Las categorías normales siguen los umbrales públicos de Chess.com Classification V2:
+- Mejor: 0.00 PE y es la primera jugada del motor.
+- Excelente: hasta 0.02 PE.
+- Bueno: más de 0.02 y hasta 0.05 PE.
+- Imprecisión: más de 0.05 y hasta 0.10 PE.
+- Error: más de 0.10 y hasta 0.20 PE.
+- Error grave: más de 0.20 PE.
+- Libro: jugada reconocida dentro de la teoría de aperturas local.
+- Brillante: sacrificio legal de pieza menor/mayor, casi óptimo, que deja una posición jugable y no parte de una posición ya ganada.
+- Genial: mejor jugada de una posición crítica, con una diferencia importante respecto a la segunda línea.
+- Astuta: jugada buena/imprecisa que crea una amenaza táctica inusual, no es una simple captura/retirada y la mejor línea del motor no plantea la misma amenaza.
+- Omisión: tras un error del rival, se deja pasar una continuación táctica que alcanzaba una posición ganadora.
+
+**Transparencia:** Stockfish WDL no tiene ajuste por Elo. Por ello, estos PE son una estimación basada en la evaluación del motor y no una réplica exacta de los PE privados de Chess.com, que consideran la fuerza/rating y su modelo de conversión. Si se usa un motor que no informa WDL, el programa utiliza una aproximación basada en Win%; ese modo no modela explícitamente las tablas.
+
+Las categorías Brillante, Genial, Astuta y Omisión incorporan verificaciones tácticas heurísticas y se deben interpretar como ayudas de entrenamiento, no como una equivalencia exacta de los juicios privados de Chess.com. El informe registra los PE antes/después y su pérdida para que el usuario pueda auditar cada etiqueta.
+
+### Línea de prueba y PGN original
+
+El tablero permite probar jugadas alternativas sobre una rama temporal. Si se intenta una jugada distinta a la registrada en un PGN importado, el analizador crea automáticamente una línea de prueba separada. El botón **Volver al PGN** descarta esa rama y recupera la partida original sin truncarla ni sobrescribirla. Se puede recorrer la rama, retroceder, avanzar y editarla con movimientos legales.
+
+Las precisiones por apertura, medio juego y final siguen siendo estimaciones: se delimitan por material, desarrollo y derechos de enroque. La precisión total Win% mantiene un método inspirado en Lichess.
+
 
 La revisión incorpora precisión Win% inspirada en la implementación pública de Lichess (incluido el alineamiento de ventanas de volatilidad), precisión por fase calculada por separado para cada tramo estimado, clasificación de sacrificios brillantes y grandes jugadas, flechas para la mejor continuación y comparación MultiPV.
 
