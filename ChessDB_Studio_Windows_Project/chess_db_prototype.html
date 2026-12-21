@@ -520,20 +520,29 @@
                 <p id="review-accuracy-method" class="text-[9px] leading-relaxed text-zinc-500">Importa una partida y pulsa Analizar para calcular la precisión de ambos jugadores.</p>
               </div>
               <div class="grid grid-cols-3 gap-1.5" id="review-phase-grid">
-                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800 space-y-1">
                   <p class="text-[9px] text-zinc-500 uppercase">Apertura estimada</p>
-                  <p id="phase-opening" class="text-[10px] font-bold text-white">B — · N —</p>
-                  <p id="phase-opening-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
+                  <div class="grid grid-cols-2 gap-1">
+                    <div class="min-w-0"><p id="phase-opening-white-name" class="text-[8px] text-zinc-400 truncate">Blancas</p><p id="phase-opening-white" class="text-[11px] font-bold text-white">—%</p></div>
+                    <div class="min-w-0"><p id="phase-opening-black-name" class="text-[8px] text-zinc-400 truncate">Negras</p><p id="phase-opening-black" class="text-[11px] font-bold text-red-300">—%</p></div>
+                  </div>
+                  <p id="phase-opening-count" class="text-[8px] text-zinc-500">0 jugadas</p>
                 </div>
-                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800 space-y-1">
                   <p class="text-[9px] text-zinc-500 uppercase">Medio juego estimado</p>
-                  <p id="phase-middlegame" class="text-[10px] font-bold text-white">B — · N —</p>
-                  <p id="phase-middlegame-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
+                  <div class="grid grid-cols-2 gap-1">
+                    <div class="min-w-0"><p id="phase-middlegame-white-name" class="text-[8px] text-zinc-400 truncate">Blancas</p><p id="phase-middlegame-white" class="text-[11px] font-bold text-white">—%</p></div>
+                    <div class="min-w-0"><p id="phase-middlegame-black-name" class="text-[8px] text-zinc-400 truncate">Negras</p><p id="phase-middlegame-black" class="text-[11px] font-bold text-red-300">—%</p></div>
+                  </div>
+                  <p id="phase-middlegame-count" class="text-[8px] text-zinc-500">0 jugadas</p>
                 </div>
-                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800">
+                <div class="bg-black/70 rounded-lg p-2 border border-zinc-800 space-y-1">
                   <p class="text-[9px] text-zinc-500 uppercase">Final estimado</p>
-                  <p id="phase-endgame" class="text-[10px] font-bold text-white">B — · N —</p>
-                  <p id="phase-endgame-count" class="text-[8px] text-zinc-500 mt-1">0 jugadas</p>
+                  <div class="grid grid-cols-2 gap-1">
+                    <div class="min-w-0"><p id="phase-endgame-white-name" class="text-[8px] text-zinc-400 truncate">Blancas</p><p id="phase-endgame-white" class="text-[11px] font-bold text-white">—%</p></div>
+                    <div class="min-w-0"><p id="phase-endgame-black-name" class="text-[8px] text-zinc-400 truncate">Negras</p><p id="phase-endgame-black" class="text-[11px] font-bold text-red-300">—%</p></div>
+                  </div>
+                  <p id="phase-endgame-count" class="text-[8px] text-zinc-500">0 jugadas</p>
                 </div>
               </div>
               <div class="bg-black/80 rounded-lg border border-zinc-800 p-2 space-y-1">
@@ -3110,18 +3119,23 @@
       if (whiteBar) whiteBar.style.width = wOverall && Number.isFinite(wOverall.accuracy) ? wOverall.accuracy + "%" : "0%";
       if (blackBar) blackBar.style.width = bOverall && Number.isFinite(bOverall.accuracy) ? bOverall.accuracy + "%" : "0%";
       if (method) method.textContent = analysis
-        ? "Precisión basada en Win%, volatilidad de la partida y media armónica. " + analysis.analyzedMoves + " jugadas evaluadas."
-        : "Importa una partida y pulsa Analizar para calcular la precisión de ambos jugadores.";
+        ? "Precisión Win% estilo Lichess. " + analysis.analyzedMoves + " jugadas evaluadas."
+        : "El análisis automático calculará la precisión de ambos jugadores al cargar Stockfish.";
 
       phaseIds.forEach(phase => {
-        const node = document.getElementById("phase-" + phase);
         const countNode = document.getElementById("phase-" + phase + "-count");
-        if (!node) return;
         const w = analysis && analysis.w ? analysis.w.phases[phase] : null;
         const b = analysis && analysis.b ? analysis.b.phases[phase] : null;
-        node.textContent = "B " + format(w) + " · N " + format(b);
+        const wName = document.getElementById("phase-" + phase + "-white-name");
+        const bName = document.getElementById("phase-" + phase + "-black-name");
+        const wValue = document.getElementById("phase-" + phase + "-white");
+        const bValue = document.getElementById("phase-" + phase + "-black");
+        if (wName) wName.textContent = (game && game.white) || "Blancas";
+        if (bName) bName.textContent = (game && game.black) || "Negras";
+        if (wValue) wValue.textContent = format(w);
+        if (bValue) bValue.textContent = format(b);
         if (countNode) countNode.textContent =
-          "B " + (w ? w.moves : 0) + " · N " + (b ? b.moves : 0) + " jugadas";
+          "Blancas: " + (w ? w.moves : 0) + " · Negras: " + (b ? b.moves : 0);
       });
 
       const openingName = document.getElementById("review-opening-name");
@@ -3141,15 +3155,20 @@
             const y = 110 - pct;
             return x.toFixed(1) + "," + y.toFixed(1);
           }).join(" ");
-          const markers = rows.filter(row => ["inaccuracy", "mistake", "blunder"].includes(row.badge)).map(row => {
+              const markerColors = {
+            brilliant: "#1bada6", great: "#60a5fa", tricky: "#8b5cf6",
+            miss: "#ef4444", inaccuracy: "#f0c15c", mistake: "#e58f2a", blunder: "#ef4444"
+          };
+          const markers = rows.filter(row => Object.prototype.hasOwnProperty.call(markerColors, row.badge)).map(row => {
             const index = row.ply - 1;
             const pct = window.ChessDBAnalysis.winPercent(row.scoreAfter);
             const x = rows.length <= 1 ? 320 : 8 + (index / (rows.length - 1)) * 624;
             const y = 110 - pct;
-            const radius = row.badge === "blunder" ? 5 : 3;
-            return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + radius + '" fill="' +
-              (row.badge === "blunder" ? "#ef4444" : "#f59e0b") + '" stroke="#09090b" stroke-width="1.5"><title>' +
-              row.ply + ". " + row.san + '</title></circle>';
+            const radius = ["brilliant", "great", "blunder", "miss"].includes(row.badge) ? 5 : 3.5;
+            return '<circle data-review-ply="' + Number(row.ply) + '" cx="' + x.toFixed(1) +
+              '" cy="' + y.toFixed(1) + '" r="' + radius + '" fill="' + markerColors[row.badge] +
+              '" stroke="#09090b" stroke-width="1.5" style="cursor:pointer"><title>' +
+              row.ply + ". " + row.san + " · " + row.badge + '</title></circle>';
           }).join("");
           chart.innerHTML = '<line x1="0" y1="60" x2="640" y2="60" stroke="#52525b" stroke-dasharray="5 5"/>' +
             '<polyline points="' + points + '" fill="none" stroke="#f87171" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
@@ -3184,9 +3203,9 @@
         }
       }
       const meta = document.getElementById("review-engine-meta");
-      if (meta) meta.textContent = game && game.analysisEngine
+      if (meta) meta.textContent = analysis && game && game.analysisEngine
         ? game.analysisEngine.name + " · profundidad " + game.analysisEngine.depth + " · " + analysis.analyzedMoves + " jugadas"
-        : "Motor y profundidad pendientes";
+        : (game && game.analysisInProgress ? "Stockfish está analizando la partida…" : "Esperando análisis de Stockfish");
       const diagnostics = document.getElementById("review-diagnostics");
       if (diagnostics) {
         const w = analysis && analysis.w ? analysis.w : null;
