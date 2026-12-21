@@ -2495,6 +2495,61 @@
       return turn === "w" ? Number(score) : -Number(score);
     }
 
+    function expectedPointsForSideToMove(info, fen) {
+      if (!info || info.error) return null;
+      const fromWdl = window.ChessDBAnalysis.expectedPointsFromWdl(info.wdl);
+      if (fromWdl !== null) return fromWdl;
+      // Fallback for non-native/WASM UCI builds that do not expose WDL.
+      // This fallback is a win-probability proxy, not a draw-aware PE model.
+      const whiteScore = whiteScoreFromUciInfo(info, fen);
+      if (whiteScore === null) return null;
+      const turn = String(fen || "").trim().split(/\\s+/)[1] || "w";
+      const sideScore = turn === "w" ? whiteScore : -whiteScore;
+      return window.ChessDBAnalysis.winPercent(sideScore) / 100;
+    }
+
+    function tacticalProfileAfterMove(state, move, moverColor) {
+      if (!state || !move) return { kinds: [], sacrificeExposed: false, attackedTargets: 0, givesCheck: false };
+      const next = applyMoveRaw(state, move);
+      const enemy = moverColor === "w" ? "b" : "w";
+      const kinds = [];
+      const givesCheck = isInCheck(next.board, enemy);
+      if (givesCheck) kinds.push("check");
+
+      const targetValues = { N: 3, B: 3, R: 5, Q: 9 };
+      let attackedTargets = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const target = next.board[r][c];
+          if (!target || target[0] !== enemy || !targetValues[target[1]]) continue;
+          if (isSquareAttacked(next.board, r, c, moverColor) &&
+              !isSquareAttacked(state.board, r, c, moverColor)) {
+            attackedTargets++;
+          }
+        }
+      }
+      if (attackedTargets > 0) kinds.push("new-attack");
+      if (attackedTargets >= 2) kinds.push("fork");
+
+      const movedPiece = next.board[move.toR][move.toC];
+      const sacrificeExposed = !!movedPiece &&
+        ["N", "B", "R", "Q"].includes(movedPiece[1]) &&
+        isSquareAttacked(next.board, move.toR, move.toC, enemy);
+      if (sacrificeExposed) kinds.push("offered-piece");
+
+      return {
+        kinds,
+        sacrificeExposed,
+        attackedTargets,
+        givesCheck,
+        tacticalThreat: kinds.length > 0
+      };
+    }
+
+    function isRetreatMove(move, color) {
+      return color === "w" ? move.toR > move.fromR : move.toR < move.fromR;
+    }
+
     function sanFromReviewUci(fen, uci) {
       if (!uci || uci === "(none)") return "";
       try {
