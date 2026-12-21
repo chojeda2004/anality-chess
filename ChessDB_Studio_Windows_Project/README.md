@@ -39,26 +39,26 @@ Se recomienda el instalador. Se instala para el usuario actual en `%LOCALAPPDATA
 La aplicación inicia con el motor pausado para no saturar la interfaz durante la carga. Stockfish se activa desde la pestaña de motor cuando se necesita analizar.
 
 
-## Revisión de partidas v4 — precisión y clasificación por puntos esperados
+## Revisión de partidas v5 — PE ajustados por rating y análisis más profundo
 
-La revisión de partidas usa el resultado WDL de Stockfish (victoria, tablas y derrota) cuando el motor lo ofrece mediante `UCI_ShowWDL`. Los puntos esperados se calculan desde el bando al que le toca jugar: `PE = (victorias + 0.5 × tablas) / total`. La pérdida de PE se calcula comparando los puntos esperados antes de la jugada con los puntos esperados del mismo jugador después de ella.
+La revisión usa WDL de Stockfish (victoria, tablas y derrota) mediante `UCI_ShowWDL`. Al importar PGN se conservan las etiquetas estándar `WhiteElo` y `BlackElo`. Si no están presentes, el usuario puede introducir ambos ratings en **Ajuste por rating** dentro del informe.
 
-Las categorías normales siguen los umbrales públicos de Chess.com Classification V2:
-- Mejor: 0.00 PE y es la primera jugada del motor.
+Cuando se conocen los dos ratings, el sistema conserva la tasa de tablas de Stockfish y ajusta las probabilidades relativas de victoria/derrota según el diferencial Elo entre los jugadores. Después calcula la pérdida de puntos esperados (PE) entre la posición anterior y posterior a la jugada. Si falta uno de los ratings, usa diferencial 0 en lugar de inventar un Elo.
+
+Las categorías normales conservan los umbrales públicos de Chess.com Classification V2:
+- Mejor: 0.00 PE y primera opción del motor.
 - Excelente: hasta 0.02 PE.
 - Bueno: más de 0.02 y hasta 0.05 PE.
 - Imprecisión: más de 0.05 y hasta 0.10 PE.
 - Error: más de 0.10 y hasta 0.20 PE.
 - Error grave: más de 0.20 PE.
-- Libro: jugada reconocida dentro de la teoría de aperturas local.
-- Brillante: sacrificio legal de pieza menor/mayor, casi óptimo, que deja una posición jugable y no parte de una posición ya ganada.
-- Genial: mejor jugada de una posición crítica, con una diferencia importante respecto a la segunda línea.
-- Astuta: jugada buena/imprecisa que crea una amenaza táctica inusual, no es una simple captura/retirada y la mejor línea del motor no plantea la misma amenaza.
-- Omisión: tras un error del rival, se deja pasar una continuación táctica que alcanzaba una posición ganadora.
+- Libro, Brillante, Genial, Astuta y Omisión: reglas especiales descritas en el apartado anterior.
 
-**Transparencia:** Stockfish WDL no tiene ajuste por Elo. Por ello, estos PE son una estimación basada en la evaluación del motor y no una réplica exacta de los PE privados de Chess.com, que consideran la fuerza/rating y su modelo de conversión. Si se usa un motor que no informa WDL, el programa utiliza una aproximación basada en Win%; ese modo no modela explícitamente las tablas.
+**Límite importante:** Chess.com confirma públicamente que sus Expected Points dependen del rating y de la evaluación del motor, pero no publica la fórmula completa que convierte ambas variables a PE. Por eso, el ajuste Elo de ChessDB es una aproximación explícita y comprobable, no el modelo CAPS2 ni una garantía de que todas las etiquetas coincidan con Chess.com. La precisión global continúa siendo el indicador Win% estilo Lichess; no debe confundirse con CAPS2.
 
-Las categorías Brillante, Genial, Astuta y Omisión incorporan verificaciones tácticas heurísticas y se deben interpretar como ayudas de entrenamiento, no como una equivalencia exacta de los juicios privados de Chess.com. El informe registra los PE antes/después y su pérdida para que el usuario pueda auditar cada etiqueta.
+El análisis predeterminado sube a profundidad 18 y ofrece 10, 14, 18 y 22. Una mayor profundidad suele estabilizar las evaluaciones, aunque no garantiza igualdad con Chess.com porque su Game Review puede usar análisis de servidor más profundo y ajustes propios. Si el motor no informa WDL, se recurre a Win% como aproximación sin modelar tablas.
+
+Las categorías especiales Brillante, Genial, Astuta y Omisión siguen siendo heurísticas tácticas. El informe registra PE, ratings utilizados, motor y profundidad para que el resultado sea auditable.
 
 ### Línea de prueba y PGN original
 
