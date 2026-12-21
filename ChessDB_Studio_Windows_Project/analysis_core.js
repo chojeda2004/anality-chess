@@ -185,19 +185,64 @@
     pieceValue = 0,
     exposed = false,
     nearBest = false,
-    winAfter = 0,
-    winBefore = 100,
+    expectedPointsAfter = 0,
+    expectedPointsBefore = 1,
     isCheckmate = false
   } = {}) {
-    // Public Chess.com guidance: a brilliant move is a best/nearly-best
-    // good piece sacrifice, not a move from an already completely won position.
+    // A good piece sacrifice must be best/nearly-best and leave a playable
+    // position. Never award it just because a piece was hung in a bad line.
     return !isBook &&
       !isCheckmate &&
       Number(pieceValue) >= 3 &&
       !!exposed &&
       !!nearBest &&
-      Number(winAfter) >= 45 &&
-      Number(winBefore) < 95;
+      Number(expectedPointsAfter) >= 0.45 &&
+      Number(expectedPointsBefore) < 0.95;
+  }
+
+  function isGreatCandidate({
+    isBook = false,
+    brilliant = false,
+    isBest = false,
+    expectedPointsLoss = 1,
+    bestLineGap = 0
+  } = {}) {
+    // Genial: the player found the only clearly good continuation.
+    return !isBook && !brilliant && !!isBest &&
+      Number(expectedPointsLoss) <= 0.02 &&
+      Number(bestLineGap) >= 0.08;
+  }
+
+  function isTrickyCandidate({
+    isBook = false,
+    brilliant = false,
+    great = false,
+    expectedPointsLoss = 1,
+    tacticalThreat = false,
+    isCapture = false,
+    isRetreat = false,
+    bestMoveHasSameThreat = false
+  } = {}) {
+    // Astuta: a good/imprecise, unusual tactical threat that is not also the
+    // engine's best threat. Simple recaptures and retreats are excluded.
+    return !isBook && !brilliant && !great &&
+      Number(expectedPointsLoss) >= 0.02 &&
+      Number(expectedPointsLoss) <= 0.10 &&
+      !!tacticalThreat && !isCapture && !isRetreat && !bestMoveHasSameThreat;
+  }
+
+  function isMissCandidate({
+    previousOpponentLoss = 0,
+    bestExpectedPoints = 0,
+    actualExpectedPoints = 1,
+    bestMoveIsTactical = false
+  } = {}) {
+    // Omisión: the opponent erred; a tactical best move would reach a winning
+    // position, but the played move leaves the player equal or worse.
+    return Number(previousOpponentLoss) >= 0.05 &&
+      Number(bestExpectedPoints) >= 0.75 &&
+      Number(actualExpectedPoints) <= 0.65 &&
+      !!bestMoveIsTactical;
   }
 
   function expectedPointsFromWdl(wdl) {
@@ -326,6 +371,9 @@
     uciFromMove,
     classifyMove,
     isBrilliantCandidate,
+    isGreatCandidate,
+    isTrickyCandidate,
+    isMissCandidate,
     summarize,
     standardDeviation
   });
