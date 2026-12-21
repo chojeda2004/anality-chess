@@ -1,0 +1,206 @@
+import os
+import re
+import sys
+import threading
+import subprocess
+import webview
+
+
+def resource_path(rel_path: str) -> str:
+    """Resolve resource paths both in development and inside a PyInstaller --onefile bundle."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, rel_path)
+
+
+class EngineAPI:
+    """Thread-safe UCI bridge between the HTML UI and a native Windows chess engine (.exe)."""
+
+    def __init__(self):
+        self.proc = None
+        self.lock = threading.Lock()
+        self.engine_path = None
+        self.engine_name = "Stockfish 19"
+        self.window = None
+        self._autoload_default()
+
+    def _autoload_default(self):
+        candidates = [
+            resource_path("stockfish.exe"),
+            os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "stockfish.exe"),
+        ]
+        for path in candidates:
+            if os.path.isfile(path):
+                self.load_engine(path)
+                break
+
+    def _close_proc(self):
+        if self.proc:
+            try:
+                self.proc.stdin.write("quit\n")
+                self.proc.stdin.flush()
+            except Exception:
+                pass
+            try:
+                self.proc.terminate()
+            except Exception:
+                pass
+            self.proc = None
+
+    def load_engine(self, exe_path: str):
+        with self.lock:
+            if not exe_path or not os.path.isfile(exe_path):
+                return {"ok": False, "error": "Archivo de motor no encontrado."}
+            self._close_proc()
+            try:
+                flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+                self.proc = subprocess.Popen(
+                    [exe_path],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    bufsize=1,
+                    creationflags=flags,
+                )
+                self.engine_path = exe_path
+                self.engine_name = os.path.basename(exe_path)
+                self.proc.stdin.write("uci\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        break
+                    line = line.strip()
+                    if line.startswith("id name "):
+                        self.engine_name = line[len("id name "):].strip()
+                    elif line == "uciok":
+                        break
+                self.proc.stdin.write("setoption name Threads value 2\n")
+                self.proc.stdin.write("setoption name Hash value 64\n")
+                self.proc.stdin.write("isready\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line or line.strip() == "readyok":
+                        break
+                return {"ok": True, "engine_name": self.engine_name, "path": exe_path}
+            except Exception as exc:
+                self._close_proc()
+                return {"ok": False, "error": f"Error al iniciar el motor: {exc}"}
+
+    def get_engine_info(self):
+        return {
+            "ready": self.proc is not None and self.proc.poll() is None,
+            "engine_name": self.engine_name,
+            "engine_path": self.engine_path or "",
+        }
+
+    def pick_and_load_engine(self):
+        if not self.window:
+            return {"ok": False, "error": "Ventana no inicializada."}
+        result = self.window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=("Motores UCI (*.exe)", "Todos los archivos (*.*)"),
+        )
+        if not result:
+            return {"ok": False, "error": ""}
+        chosen = result[0] if isinstance(result, (list, tuple)) else result
+        return self.load_engine(chosen)
+
+    def analyze(self, fen: str, depth: int = 14):
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                return {"error": "Motor no cargado."}
+            try:
+                depth = max(4, min(24, int(depth)))
+                self.proc.stdin.write("stop\n")
+                self.proc.stdin.write("isready\n")
+                self.proc.stdin.flush()
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line or line.strip() == "readyok":
+                        break
+
+                self.proc.stdin.write(f"position fen {fen}\n")
+                self.proc.stdin.write(f"go depth {depth}\n")
+                self.proc.stdin.flush()
+
+                last_info = {
+                    "depth": 0,
+                    "nodes": 0,
+                    "time_ms": 0,
+                    "score_cp": None,
+                    "mate_in": None,
+                    "pv": [],
+                    "bestmove": None,
+                    "engine_name": self.engine_name,
+                }
+
+                while True:
+                    line = self.proc.stdout.readline()
+                    if not line:
+                        break
+                    line = line.strip()
+                    if line.startswith("info ") and " pv " in line:
+                        dm = re.search(r"\bdepth (\d+)", line)
+                        nm = re.search(r"\bnodes (\d+)", line)
+                        tm = re.search(r"\btime (\d+)", line)
+                        cp = re.search(r"\bscore cp (-?\d+)", line)
+                        mt = re.search(r"\bscore mate (-?\d+)", line)
+                        pv = re.search(r"\bpv (.+)$", line)
+                        if dm:
+                            last_info["depth"] = int(dm.group(1))
+                        if nm:
+                            last_info["nodes"] = int(nm.group(1))
+                        if tm:
+                            last_info["time_ms"] = int(tm.group(1))
+                        if mt:
+                            last_info["mate_in"] = int(mt.group(1))
+                            last_info["score_cp"] = None
+                        elif cp:
+                            last_info["score_cp"] = int(cp.group(1))
+                            last_info["mate_in"] = None
+                        if pv:
+                            last_info["pv"] = pv.group(1).strip().split()
+                    elif line.startswith("bestmove "):
+                        parts = line.split()
+                        last_info["bestmove"] = parts[1] if len(parts) > 1 else None
+                        break
+
+                return last_info
+            except Exception as exc:
+                return {"error": str(exc)}
+
+    def stop_analysis(self):
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.stdin.write("stop\n")
+                self.proc.stdin.flush()
+            except Exception:
+                pass
+
+    def shutdown(self):
+        with self.lock:
+            self._close_proc()
+
+
+def main():
+    api = EngineAPI()
+    html_file = resource_path("chess_db_prototype.html")
+    window = webview.create_window(
+        "ChessDB Studio — Stockfish 19",
+        url=html_file,
+        js_api=api,
+        width=1380,
+        height=860,
+        min_size=(960, 640),
+        background_color="#070709",
+    )
+    api.window = window
+    window.events.closed += api.shutdown
+    webview.start(debug=False)
+
+
+if __name__ == "__main__":
+    main()
