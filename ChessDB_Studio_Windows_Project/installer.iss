@@ -28,10 +28,10 @@ VersionInfoProductName=ChessDB Studio
 VersionInfoDescription=ChessDB Studio chess analysis application
 
 [Languages]
-Name: "spanish"; MessagesFile: "compiler:Languages\\Spanish.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "Crear acceso directo en el escritorio"; GroupDescription: "Accesos directos adicionales:"; Flags: unchecked
 
 [Files]
 Source: "dist\ChessDB_Studio.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -41,4 +41,4 @@ Name: "{autoprograms}\ChessDB Studio"; Filename: "{app}\{#MyAppExeName}"; Workin
 Name: "{autodesktop}\ChessDB Studio"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch ChessDB Studio"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Abrir ChessDB Studio"; Flags: nowait postinstall skipifsilent
