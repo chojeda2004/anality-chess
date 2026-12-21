@@ -44,6 +44,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed
           --name ChessDB_Studio
           --add-data "chess_db_prototype.html;."
+          --add-data "analysis_core.js;."
           --add-binary "stockfish.exe;."
           app.py
 
