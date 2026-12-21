@@ -213,6 +213,10 @@
       ? round1(selected.reduce((sum, row) => sum + (Number(row.cpl) || 0), 0) / selected.length)
       : null;
     const missedTactics = selected.filter(row => row.tactical && row.winLoss >= 3).length;
+    const timedMoves = selected.filter(row => Number.isFinite(row.clockSpentSeconds));
+    const averageTimeSpent = timedMoves.length
+      ? round1(timedMoves.reduce((sum, row) => sum + row.clockSpentSeconds, 0) / timedMoves.length)
+      : null;
     const weakestPhase = Object.entries(phases)
       .filter(([, value]) => value && value.moves >= 2)
       .sort((a, b) => a[1].accuracy - b[1].accuracy)[0];
@@ -232,6 +236,8 @@
       moveCount: selected.length,
       averageCpl,
       missedTactics,
+      averageTimeSpent,
+      timeTrackedMoves: timedMoves.length,
       counts,
       phases,
       weakness,
