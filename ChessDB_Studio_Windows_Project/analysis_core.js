@@ -200,24 +200,36 @@
       Number(winBefore) < 95;
   }
 
+  function expectedPointsFromWdl(wdl) {
+    if (!wdl) return null;
+    const win = Number(Array.isArray(wdl) ? wdl[0] : wdl.win);
+    const draw = Number(Array.isArray(wdl) ? wdl[1] : wdl.draw);
+    const loss = Number(Array.isArray(wdl) ? wdl[2] : wdl.loss);
+    const total = win + draw + loss;
+    if (![win, draw, loss].every(Number.isFinite) || total <= 0) return null;
+    return clamp((win + draw * 0.5) / total, 0, 1);
+  }
+
   function classifyMove(move, analysis, isBook) {
-    const accuracy = analysis.accuracy;
-    const loss = analysis.winLoss;
+    const loss = clamp(Number(analysis.expectedPointsLoss) || 0, 0, 1);
     const played = uciFromMove(move);
     const isBest = !!analysis.bestmove && played === analysis.bestmove;
-    const nearBest = isBest || loss <= 1.0;
-    if (move.san && move.san.endsWith("#")) return { badge: "checkmate", accuracy, winLoss: loss, isBest };
-    if (isBook) return { badge: "book", accuracy, winLoss: loss, isBest };
-    if (nearBest && analysis.brilliant) return { badge: "brilliant", accuracy, winLoss: loss, isBest, nearBest };
-    if (nearBest && analysis.great) return { badge: "great", accuracy, winLoss: loss, isBest, nearBest };
-    if (isBest && loss <= 0.05) return { badge: "best", accuracy, winLoss: loss, isBest, nearBest };
-    // Expected-point loss bands adapted to the Win% scale (percentage points).
-    // They are not Chess.com's private, rating-adjusted CAPS2 implementation.
-    if (loss < 2) return { badge: "excellent", accuracy, winLoss: loss, isBest, nearBest };
-    if (loss < 5) return { badge: "good", accuracy, winLoss: loss, isBest, nearBest };
-    if (loss < 10) return { badge: "inaccuracy", accuracy, winLoss: loss, isBest, nearBest };
-    if (loss < 20) return { badge: "mistake", accuracy, winLoss: loss, isBest, nearBest };
-    return { badge: "blunder", accuracy, winLoss: loss, isBest, nearBest, missedWin: analysis.winBefore >= 90 && analysis.winAfter <= 50 };
+
+    if (move.san && move.san.endsWith("#")) return { badge: "checkmate", expectedPointsLoss: loss, isBest };
+    if (isBook) return { badge: "book", expectedPointsLoss: loss, isBest };
+    if (analysis.brilliant) return { badge: "brilliant", expectedPointsLoss: loss, isBest };
+    if (analysis.great) return { badge: "great", expectedPointsLoss: loss, isBest };
+    if (analysis.tricky) return { badge: "tricky", expectedPointsLoss: loss, isBest };
+    if (analysis.missed) return { badge: "miss", expectedPointsLoss: loss, isBest, missedWin: true };
+
+    // Expected-points limits from Classification V2. Tiny WDL rounding noise is
+    // treated as zero; all other boundaries are the public 0.02/0.05/0.10/0.20.
+    if (loss <= 0.0005) return { badge: "best", expectedPointsLoss: loss, isBest };
+    if (loss <= 0.02) return { badge: "excellent", expectedPointsLoss: loss, isBest };
+    if (loss <= 0.05) return { badge: "good", expectedPointsLoss: loss, isBest };
+    if (loss <= 0.10) return { badge: "inaccuracy", expectedPointsLoss: loss, isBest };
+    if (loss <= 0.20) return { badge: "mistake", expectedPointsLoss: loss, isBest };
+    return { badge: "blunder", expectedPointsLoss: loss, isBest, missedWin: analysis.winBefore >= 90 && analysis.winAfter <= 50 };
   }
 
   function reportForColor(rows, color) {
@@ -228,17 +240,21 @@
       // Lichess recomputes gameAccuracy on each phase's own chronological slice.
       phases[phase] = gameAccuracy(rows.filter(row => row.phase === phase), color);
     });
-    const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0, checkmate: 0 };
+    const counts = {
+      brilliant: 0, great: 0, tricky: 0, book: 0, best: 0, excellent: 0,
+      good: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0, checkmate: 0
+    };
     selected.forEach(row => { if (counts[row.badge] !== undefined) counts[row.badge]++; });
     const critical = selected
-      .filter(row => ["inaccuracy", "mistake", "blunder"].includes(row.badge))
-      .sort((a, b) => b.winLoss - a.winLoss)
+      .filter(row => ["inaccuracy", "mistake", "miss", "blunder"].includes(row.badge))
+      .sort((a, b) => (b.expectedPointsLoss || 0) - (a.expectedPointsLoss || 0))
       .slice(0, 5)
       .map(row => ({
         ply: row.ply,
         move: row.san,
         phase: row.phase,
-        loss: round1(row.winLoss),
+        loss: round1(row.expectedPointsLoss || 0),
+        winLoss: round1(row.winLoss || 0),
         bestSan: row.bestSan || "",
         bestVariation: row.bestVariation || [],
         tactical: !!row.tactical,
@@ -249,7 +265,7 @@
     const averageCpl = selected.length
       ? round1(selected.reduce((sum, row) => sum + (Number(row.cpl) || 0), 0) / selected.length)
       : null;
-    const missedTactics = selected.filter(row => row.tactical && row.winLoss >= 3).length;
+    const missedTactics = selected.filter(row => row.badge === "miss" || (row.tactical && row.winLoss >= 3)).length;
     const timedMoves = selected.filter(row => Number.isFinite(row.clockSpentSeconds));
     const averageTimeSpent = timedMoves.length
       ? round1(timedMoves.reduce((sum, row) => sum + row.clockSpentSeconds, 0) / timedMoves.length)
@@ -259,7 +275,7 @@
       .sort((a, b) => a[1].accuracy - b[1].accuracy)[0];
     const weakness = critical.length
       ? critical.length + " jugadas críticas detectadas. La mayor pérdida fue en " + critical[0].phase +
-        ", con " + critical[0].loss + " puntos porcentuales de probabilidad de victoria."
+        ", con " + critical[0].loss.toFixed(2) + " puntos esperados (PE)."
       : "No se detectaron pérdidas importantes de probabilidad de victoria en las jugadas analizadas.";
     const phaseNames = { opening: "la apertura", middlegame: "el medio juego", endgame: "el final" };
     const plan = weakestPhase
@@ -301,6 +317,7 @@
 
   global.ChessDBAnalysis = Object.freeze({
     winPercent,
+    expectedPointsFromWdl,
     moveAccuracy,
     gameAccuracy,
     phaseOfFen,
