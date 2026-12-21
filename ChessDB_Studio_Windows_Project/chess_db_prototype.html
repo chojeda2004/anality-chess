@@ -507,8 +507,11 @@
                   </label>
                 </div>
                 <p id="review-rating-help" class="pt-1 text-[9px] leading-relaxed text-zinc-500">
-                  Se importan los ratings WhiteElo/BlackElo del PGN. Si faltan, puedes introducirlos aquí. Sin ambos ratings se usa diferencial 0.
+                  Se importan WhiteElo/BlackElo del PGN. Introduce ambos ratings para ajustar los PE; sin ellos se usa diferencial 0. Es una aproximación, no una copia de CAPS2.
                 </p>
+                <button id="btn-apply-review-ratings" type="button" class="w-full rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-2 py-1.5 text-[10px] font-bold text-white transition">
+                  Aplicar ratings y reanalizar
+                </button>
               </details>
               <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                 <div id="review-progress-bar" class="h-full bg-red-500 transition-all" style="width:0%"></div>
@@ -2924,6 +2927,10 @@
       if (progressBar) progressBar.style.width = "0%";
 
       try {
+        const whiteRating = getReviewPlayerRating(game, "w");
+        const blackRating = getReviewPlayerRating(game, "b");
+        game.whiteElo = whiteRating;
+        game.blackElo = blackRating;
         const fens = [game.startFen || START_FEN, ...game.moves.map(move => move.fenAfter)];
         const depthSelect = document.getElementById("review-depth-select");
         const depth = depthSelect ? Number(depthSelect.value) : 18;
@@ -3196,6 +3203,9 @@
         game.analysisEngine = {
           name: sfController.nativeMode ? "Stockfish nativo" : "Stockfish WASM",
           depth,
+          whiteElo: whiteRating,
+          blackElo: blackRating,
+          classificationModel: "rating-adjusted-wdl-approximation",
           analyzedAt: new Date().toISOString(),
           version: 5
         };
@@ -3298,8 +3308,9 @@
         const hasWhite = Number.isInteger(game && game.whiteElo);
         const hasBlack = Number.isInteger(game && game.blackElo);
         ratingHelp.textContent = hasWhite && hasBlack
-          ? "Ratings detectados en el PGN. Diferencial: " + (game.whiteElo - game.blackElo) + " Elo. El ajuste PE es una aproximación documentada, no el algoritmo privado CAPS2."
-          : "Se importan WhiteElo/BlackElo si existen. Añade ambos ratings para ajustar los puntos esperados; si faltan, se asume diferencial 0.";
+          ? "Ratings cargados: " + game.whiteElo + " / " + game.blackElo +
+            " (diferencial " + (game.whiteElo - game.blackElo) + "). El ajuste PE aproxima el efecto del rating; no reproduce CAPS2."
+          : "Ratings incompletos. Introduce el Elo de ambos jugadores; sin ambos se usa diferencial 0.";
       }
 
       const whiteName = document.getElementById("review-accuracy-white-name");
@@ -5496,6 +5507,36 @@
     document.getElementById('btn-start-practice-after-anim').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
     document.getElementById('btn-review-run').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('btn-apply-review-ratings').addEventListener('click', () => {
+      const game = getActiveGame();
+      if (!game) return;
+      const whiteInput = document.getElementById('review-white-elo');
+      const blackInput = document.getElementById('review-black-elo');
+      const parseRating = input => {
+        const raw = String(input && input.value || '').trim();
+        if (!raw) return null;
+        const value = Number(raw);
+        return Number.isInteger(value) && value >= 100 && value <= 4000 ? value : NaN;
+      };
+      const whiteRating = parseRating(whiteInput);
+      const blackRating = parseRating(blackInput);
+      if (Number.isNaN(whiteRating) || Number.isNaN(blackRating)) {
+        showToast('El Elo debe ser un número entero entre 100 y 4000, o quedar vacío.');
+        return;
+      }
+      if ((whiteRating === null) !== (blackRating === null)) {
+        showToast('Introduce ambos ratings o deja ambos vacíos para usar diferencial 0.');
+        return;
+      }
+      game.whiteElo = whiteRating;
+      game.blackElo = blackRating;
+      game.analysis = null;
+      game.report = null;
+      game.analysisEngine = null;
+      game.analyzed = false;
+      saveGamesToStorage();
+      classifyGameMoves(game, true);
+    });
     document.getElementById('btn-review-variations').addEventListener('click', () => analyzeCurrentVariations());
     document.getElementById('review-eval-chart').addEventListener('click', (event) => {
       const marker = event.target.closest('[data-review-ply]');
