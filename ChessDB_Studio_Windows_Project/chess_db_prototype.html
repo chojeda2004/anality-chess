@@ -2587,6 +2587,7 @@
           const bestmove = positions[i].bestmove || "";
           const bestSan = sanFromReviewUci(fens[i], bestmove);
           const bestVariation = variationSanFromReviewUci(fens[i], positions[i].pv || []);
+          const tacticalMotifs = detectTacticalMotifs(fens[i], bestmove);
           const isBook = i < bookPlyCount;
           const classification = window.ChessDBAnalysis.classifyMove(move, {
             accuracy, winLoss, winBefore: winBeforePlayer, winAfter: winAfterPlayer, bestmove
@@ -2594,9 +2595,9 @@
 
           const explicit = nagToBadgeKey(move.nag);
           const badge = explicit || classification.badge;
-          const tacticalBest = !!bestSan && (bestSan.includes("x") || /[+#]$/.test(bestSan));
+          const tacticalBest = tacticalMotifs.length > 0 || (!!bestSan && (bestSan.includes("x") || /[+#]$/.test(bestSan)));
           const explanation = tacticalBest && !classification.isBest && winLoss >= 3
-            ? "La continuación del motor (" + bestSan + ") contenía una amenaza forzada de jaque o captura."
+            ? "La mejor línea contenía " + (tacticalMotifs.join(", ") || "una captura o jaque táctico") + " (" + bestSan + ")."
             : classification.missedWin
               ? "La jugada dejó escapar una posición prácticamente ganada."
               : bestSan && !classification.isBest && winLoss >= 2
@@ -2614,6 +2615,7 @@
           move.bestMoveUci = bestmove;
           move.bestSan = bestSan;
           move.bestVariation = bestVariation;
+          move.tacticalMotifs = tacticalMotifs;
           move.analysisDepth = positions[i].depth || depth;
           move.analysisNodes = positions[i].nodes || 0;
           move.phase = window.ChessDBAnalysis.phaseOfFen(fens[i], i);
@@ -2644,6 +2646,7 @@
             bestSan,
             bestVariation,
             tactical: tacticalBest && !classification.isBest,
+            tacticalMotifs,
             badge,
             explanation,
             fenBefore: fens[i],
