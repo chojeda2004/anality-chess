@@ -4434,9 +4434,14 @@
 
     function toggleAutoplay() {
       if (appState.autoplayTimer) { stopAutoplay(); return; }
-      const maxLen = appState.appMode === 'academy' ? appState.lessonMoves.length : getActiveGame().moves.length;
-      if ((appState.appMode === 'academy' ? appState.lessonStep : appState.ply) >= maxLen) {
-        if (appState.appMode === 'academy') appState.lessonStep = 0; else appState.ply = 0;
+      const maxLen = appState.appMode === 'academy' ? appState.lessonMoves.length :
+        (appState.exploration ? appState.exploration.moves.length : getActiveGame().moves.length);
+      const current = appState.appMode === 'academy' ? appState.lessonStep :
+        (appState.exploration ? appState.exploration.cursor : appState.ply);
+      if (current >= maxLen) {
+        if (appState.appMode === 'academy') appState.lessonStep = 0;
+        else if (appState.exploration) appState.exploration.cursor = 0;
+        else appState.ply = 0;
       }
       document.getElementById('label-autoplay').textContent = 'Pausa';
       document.getElementById('icon-autoplay').setAttribute('data-lucide', 'pause');
@@ -4446,6 +4451,14 @@
         if (appState.appMode === 'academy') {
           if (appState.lessonStep < appState.lessonMoves.length) { appState.lessonStep++; playMoveSound('move'); renderAll(); }
           else stopAutoplay();
+        } else if (appState.exploration) {
+          const line = appState.exploration;
+          if (line.cursor < line.moves.length) {
+            line.cursor++;
+            playMoveSound(line.moves[line.cursor - 1].captured ? 'capture' : 'move');
+            appState.lastEngineResult = null;
+            renderAll();
+          } else stopAutoplay();
         } else {
           const g = getActiveGame();
           if (appState.ply < g.moves.length) { appState.ply++; playMoveSound(g.moves[appState.ply - 1].captured ? 'capture' : 'move'); renderAll(); }
@@ -4558,12 +4571,23 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    document.getElementById('btn-first').addEventListener('click', () => { stopAutoplay(); if (appState.appMode === 'academy') appState.lessonStep = 0; else appState.ply = 0; appState.selectedSq = null; renderAll(); });
+    document.getElementById('btn-first').addEventListener('click', () => {
+      stopAutoplay();
+      if (appState.appMode === 'academy') appState.lessonStep = 0;
+      else if (appState.exploration) appState.exploration.cursor = 0;
+      else appState.ply = 0;
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      renderAll();
+    });
     document.getElementById('btn-prev').addEventListener('click', () => {
       stopAutoplay();
       if (appState.appMode === 'academy') { if (appState.lessonStep > 0) appState.lessonStep--; }
+      else if (appState.exploration) { if (appState.exploration.cursor > 0) appState.exploration.cursor--; }
       else { if (appState.ply > 0) appState.ply--; }
-      appState.selectedSq = null; renderAll();
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      renderAll();
     });
     document.getElementById('btn-next').addEventListener('click', () => {
       stopAutoplay();
@@ -4572,6 +4596,15 @@
       let mv = null;
       if (appState.appMode === 'academy') {
         if (appState.lessonStep < appState.lessonMoves.length) { mv = appState.lessonMoves[appState.lessonStep]; appState.lessonStep++; playMoveSound(mv.captured ? 'capture' : 'move'); }
+      } else if (appState.exploration) {
+        const line = appState.exploration;
+        if (line.cursor < line.moves.length) {
+          mv = line.moves[line.cursor];
+          line.cursor++;
+          playMoveSound(mv.captured ? 'capture' : 'move');
+        } else {
+          showToast('Fin de la línea de prueba. Haz otra jugada en el tablero para continuar.');
+        }
       } else {
         const g = getActiveGame();
         if (appState.ply < g.moves.length) { mv = g.moves[appState.ply]; appState.ply++; playMoveSound(mv.captured ? 'capture' : 'move'); }
@@ -4583,12 +4616,16 @@
     document.getElementById('btn-last').addEventListener('click', () => {
       stopAutoplay();
       if (appState.appMode === 'academy') appState.lessonStep = appState.lessonMoves.length;
+      else if (appState.exploration) appState.exploration.cursor = appState.exploration.moves.length;
       else appState.ply = getActiveGame().moves.length;
-      appState.selectedSq = null; renderAll();
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      renderAll();
     });
     document.getElementById('btn-autoplay').addEventListener('click', toggleAutoplay);
     document.getElementById('btn-flip').addEventListener('click', () => { appState.flipped = !appState.flipped; renderAll(); });
     document.getElementById('btn-copy-fen').addEventListener('click', () => copyText(toFEN(getCurrentBoardState()), 'FEN copiado al portapapeles.'));
+    document.getElementById('btn-analysis-variation').addEventListener('click', toggleAnalysisExploration);
     document.getElementById('btn-export-pgn').addEventListener('click', exportCurrentPGN);
 
     document.getElementById('btn-sound').addEventListener('click', () => {
