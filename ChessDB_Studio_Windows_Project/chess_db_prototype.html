@@ -2150,7 +2150,7 @@
           if (t.type === 'comment') {
             if (moves.length > 0) {
               moves[moves.length - 1].comment = (moves[moves.length - 1].comment ? moves[moves.length - 1].comment + ' ' : '') + t.value;
-              const clockMatch = t.value.match(/\\[%clk\\s+([^\\]]+)\\]/i);
+              const clockMatch = t.value.match(/\[%clk\s+([^\]]+)\]/i);
               if (clockMatch) moves[moves.length - 1].clockSeconds = parseClockSeconds(clockMatch[1]);
             }
           } else if (t.type === 'move') {
