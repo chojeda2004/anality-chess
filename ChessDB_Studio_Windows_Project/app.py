@@ -1,27 +1,70 @@
+import logging
 import os
+import queue
 import re
-import sys
-import threading
 import subprocess
+import sys
+import tempfile
+import threading
+import time
+
 import webview
 
 
 def resource_path(rel_path: str) -> str:
-    """Resolve resource paths both in development and inside a PyInstaller --onefile bundle."""
+    """Resolve resources in development and inside a PyInstaller one-file bundle."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, rel_path)
 
 
+def configure_logging() -> str:
+    """Write startup diagnostics somewhere the user can find after a GUI crash."""
+    root = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    log_dir = os.path.join(root, "ChessDB Studio")
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, "startup.log")
+
+    logging.basicConfig(
+        filename=log_path,
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(threadName)s: %(message)s",
+        encoding="utf-8",
+        force=True,
+    )
+
+    def handle_exception(exc_type, exc_value, exc_traceback):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_traceback)
+            return
+        logging.critical("Unhandled application exception", exc_info=(exc_type, exc_value, exc_traceback))
+
+    sys.excepthook = handle_exception
+    return log_path
+
+
 class EngineAPI:
-    """Thread-safe UCI bridge between the HTML UI and a native Windows chess engine (.exe)."""
+    """Thread-safe UCI bridge between the HTML UI and a native Windows chess engine."""
 
     def __init__(self):
         self.proc = None
-        self.lock = threading.Lock()
+        self.stdout_queue = None
+        self.reader_thread = None
+        self.lock = threading.RLock()
         self.engine_path = None
         self.engine_name = "Stockfish 19"
         self.window = None
-        self._autoload_default()
+        self.autoload_thread = None
+
+    def start_engine_autoload(self):
+        """Start Stockfish after the GUI window is created; never block application startup."""
+        if self.autoload_thread and self.autoload_thread.is_alive():
+            return
+        self.autoload_thread = threading.Thread(
+            target=self._autoload_default,
+            name="Stockfish-autoload",
+            daemon=True,
+        )
+        self.autoload_thread.start()
 
     def _autoload_default(self):
         candidates = [
@@ -29,27 +72,92 @@ class EngineAPI:
             os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "stockfish.exe"),
         ]
         for path in candidates:
-            if os.path.isfile(path):
-                self.load_engine(path)
-                break
+            if not os.path.isfile(path):
+                continue
+            logging.info("Found bundled UCI engine at %s", path)
+            result = self.load_engine(path)
+            if result.get("ok"):
+                logging.info("UCI engine ready: %s", result.get("engine_name"))
+            else:
+                logging.error("Bundled UCI engine could not be loaded: %s", result.get("error"))
+            return
+        logging.warning("No bundled stockfish.exe was found.")
+
+    def _start_stdout_reader(self, proc):
+        output = queue.Queue()
+        self.stdout_queue = output
+
+        def pump():
+            try:
+                for line in proc.stdout:
+                    output.put(line)
+            except Exception:
+                logging.exception("Error reading Stockfish stdout")
+            finally:
+                output.put(None)
+
+        self.reader_thread = threading.Thread(
+            target=pump,
+            name="Stockfish-stdout",
+            daemon=True,
+        )
+        self.reader_thread.start()
+
+    def _readline(self, timeout: float = 30.0) -> str:
+        if self.stdout_queue is None:
+            raise RuntimeError("La salida del motor UCI no está inicializada.")
+        try:
+            line = self.stdout_queue.get(timeout=timeout)
+        except queue.Empty as exc:
+            raise TimeoutError(f"Stockfish no respondió en {timeout:.0f} segundos.") from exc
+        if line is None:
+            raise RuntimeError("Stockfish cerró la salida estándar.")
+        return line.rstrip("\r\n")
+
+    def _write(self, command: str):
+        if not self.proc or self.proc.poll() is not None or not self.proc.stdin:
+            raise RuntimeError("El motor Stockfish no está ejecutándose.")
+        self.proc.stdin.write(command + "\n")
+        self.proc.stdin.flush()
+
+    def _wait_ready(self, timeout: float = 15.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Stockfish no respondió a isready.")
+            line = self._readline(remaining)
+            if line.strip() == "readyok":
+                return
 
     def _close_proc(self):
-        if self.proc:
+        proc = self.proc
+        self.proc = None
+        self.stdout_queue = None
+        if proc:
             try:
-                self.proc.stdin.write("quit\n")
-                self.proc.stdin.flush()
+                if proc.poll() is None and proc.stdin:
+                    proc.stdin.write("quit\n")
+                    proc.stdin.flush()
             except Exception:
                 pass
             try:
-                self.proc.terminate()
+                proc.wait(timeout=2)
             except Exception:
-                pass
-            self.proc = None
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
 
     def load_engine(self, exe_path: str):
         with self.lock:
             if not exe_path or not os.path.isfile(exe_path):
                 return {"ok": False, "error": "Archivo de motor no encontrado."}
+
             self._close_proc()
             try:
                 flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -59,32 +167,35 @@ class EngineAPI:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     bufsize=1,
                     creationflags=flags,
                 )
                 self.engine_path = exe_path
                 self.engine_name = os.path.basename(exe_path)
-                self.proc.stdin.write("uci\n")
-                self.proc.stdin.flush()
+                self._start_stdout_reader(self.proc)
+
+                self._write("uci")
+                deadline = time.monotonic() + 15
                 while True:
-                    line = self.proc.stdout.readline()
-                    if not line:
-                        break
-                    line = line.strip()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Stockfish no respondió al protocolo UCI.")
+                    line = self._readline(remaining)
                     if line.startswith("id name "):
                         self.engine_name = line[len("id name "):].strip()
-                    elif line == "uciok":
+                    elif line.strip() == "uciok":
                         break
-                self.proc.stdin.write("setoption name Threads value 2\n")
-                self.proc.stdin.write("setoption name Hash value 64\n")
-                self.proc.stdin.write("isready\n")
-                self.proc.stdin.flush()
-                while True:
-                    line = self.proc.stdout.readline()
-                    if not line or line.strip() == "readyok":
-                        break
+
+                self._write("setoption name Threads value 2")
+                self._write("setoption name Hash value 64")
+                self._write("isready")
+                self._wait_ready(15)
+
                 return {"ok": True, "engine_name": self.engine_name, "path": exe_path}
             except Exception as exc:
+                logging.exception("Could not initialize UCI engine at %s", exe_path)
                 self._close_proc()
                 return {"ok": False, "error": f"Error al iniciar el motor: {exc}"}
 
@@ -114,17 +225,11 @@ class EngineAPI:
                 return {"error": "Motor no cargado."}
             try:
                 depth = max(4, min(24, int(depth)))
-                self.proc.stdin.write("stop\n")
-                self.proc.stdin.write("isready\n")
-                self.proc.stdin.flush()
-                while True:
-                    line = self.proc.stdout.readline()
-                    if not line or line.strip() == "readyok":
-                        break
-
-                self.proc.stdin.write(f"position fen {fen}\n")
-                self.proc.stdin.write(f"go depth {depth}\n")
-                self.proc.stdin.flush()
+                self._write("stop")
+                self._write("isready")
+                self._wait_ready(15)
+                self._write(f"position fen {fen}")
+                self._write(f"go depth {depth}")
 
                 last_info = {
                     "depth": 0,
@@ -138,10 +243,7 @@ class EngineAPI:
                 }
 
                 while True:
-                    line = self.proc.stdout.readline()
-                    if not line:
-                        break
-                    line = line.strip()
+                    line = self._readline(180)
                     if line.startswith("info ") and " pv " in line:
                         dm = re.search(r"\bdepth (\d+)", line)
                         nm = re.search(r"\bnodes (\d+)", line)
@@ -170,14 +272,11 @@ class EngineAPI:
 
                 return last_info
             except Exception as exc:
+                logging.exception("Single-position Stockfish analysis failed")
                 return {"error": str(exc)}
 
     def analyze_positions(self, fens, depth: int = 12):
-        """Analyze a batch of FEN positions with the loaded UCI engine.
-
-        Scores are returned from the side-to-move perspective, as defined by UCI.
-        The UI converts them to a stable White POV before computing accuracy.
-        """
+        """Analyze a batch of FEN positions. UCI scores are side-to-move POV."""
         if not isinstance(fens, list) or not fens:
             return {"ok": False, "error": "No hay posiciones para analizar.", "results": []}
         if len(fens) > 500:
@@ -208,24 +307,17 @@ class EngineAPI:
                 return {"ok": False, "error": "Motor UCI no cargado.", "results": []}
 
             try:
-                self.proc.stdin.write("stop\\n")
-                self.proc.stdin.write("isready\\n")
-                self.proc.stdin.flush()
-                while True:
-                    line = self.proc.stdout.readline()
-                    if not line:
-                        raise RuntimeError("El motor se cerró durante el análisis.")
-                    if line.strip() == "readyok":
-                        break
+                self._write("stop")
+                self._write("isready")
+                self._wait_ready(15)
 
                 for index, fen in enumerate(fens):
                     if not valid_fen(fen):
                         results.append({"index": index, "error": "FEN no válida."})
                         continue
 
-                    self.proc.stdin.write(f"position fen {fen.strip()}\\n")
-                    self.proc.stdin.write(f"go depth {depth}\\n")
-                    self.proc.stdin.flush()
+                    self._write(f"position fen {fen.strip()}")
+                    self._write(f"go depth {depth}")
 
                     info = {
                         "index": index,
@@ -239,17 +331,14 @@ class EngineAPI:
                     }
 
                     while True:
-                        line = self.proc.stdout.readline()
-                        if not line:
-                            raise RuntimeError("El motor dejó de responder durante el análisis.")
-                        line = line.strip()
+                        line = self._readline(180)
                         if line.startswith("info "):
-                            dm = re.search(r"\\bdepth (\\d+)", line)
-                            nm = re.search(r"\\bnodes (\\d+)", line)
-                            tm = re.search(r"\\btime (\\d+)", line)
-                            cp = re.search(r"\\bscore cp (-?\\d+)", line)
-                            mt = re.search(r"\\bscore mate (-?\\d+)", line)
-                            pv = re.search(r"\\bpv (.+)$", line)
+                            dm = re.search(r"\bdepth (\d+)", line)
+                            nm = re.search(r"\bnodes (\d+)", line)
+                            tm = re.search(r"\btime (\d+)", line)
+                            cp = re.search(r"\bscore cp (-?\d+)", line)
+                            mt = re.search(r"\bscore mate (-?\d+)", line)
+                            pv = re.search(r"\bpv (.+)$", line)
                             if dm:
                                 info["depth"] = int(dm.group(1))
                             if nm:
@@ -274,6 +363,7 @@ class EngineAPI:
                     results.append(info)
 
             except Exception as exc:
+                logging.exception("Batch Stockfish analysis failed")
                 return {"ok": False, "error": str(exc), "results": results}
 
         return {
@@ -306,32 +396,22 @@ class EngineAPI:
             if not self.proc or self.proc.poll() is not None:
                 return {"ok": False, "error": "Motor UCI no cargado.", "variations": []}
             try:
-                self.proc.stdin.write("stop\\n")
-                self.proc.stdin.write(f"setoption name MultiPV value {multipv}\\n")
-                self.proc.stdin.write("isready\\n")
-                self.proc.stdin.flush()
-                while True:
-                    line = self.proc.stdout.readline()
-                    if not line:
-                        raise RuntimeError("El motor se cerró antes de calcular variantes.")
-                    if line.strip() == "readyok":
-                        break
+                self._write("stop")
+                self._write(f"setoption name MultiPV value {multipv}")
+                self._write("isready")
+                self._wait_ready(15)
 
-                self.proc.stdin.write(f"position fen {fen.strip()}\\n")
-                self.proc.stdin.write(f"go depth {depth}\\n")
-                self.proc.stdin.flush()
+                self._write(f"position fen {fen.strip()}")
+                self._write(f"go depth {depth}")
 
                 while True:
-                    line = self.proc.stdout.readline()
-                    if not line:
-                        raise RuntimeError("El motor dejó de responder al calcular variantes.")
-                    line = line.strip()
+                    line = self._readline(180)
                     if line.startswith("info "):
-                        mp = re.search(r"\\bmultipv (\\d+)", line)
-                        cp = re.search(r"\\bscore cp (-?\\d+)", line)
-                        mt = re.search(r"\\bscore mate (-?\\d+)", line)
-                        pv = re.search(r"\\bpv (.+)$", line)
-                        dm = re.search(r"\\bdepth (\\d+)", line)
+                        mp = re.search(r"\bmultipv (\d+)", line)
+                        cp = re.search(r"\bscore cp (-?\d+)", line)
+                        mt = re.search(r"\bscore mate (-?\d+)", line)
+                        pv = re.search(r"\bpv (.+)$", line)
+                        dm = re.search(r"\bdepth (\d+)", line)
                         idx = int(mp.group(1)) if mp else 1
                         item = variations.setdefault(idx, {
                             "multipv": idx, "score_cp": None, "mate_in": None, "pv": [], "depth": 0
@@ -356,26 +436,22 @@ class EngineAPI:
                     "variations": [variations[key] for key in sorted(variations)],
                 }
             except Exception as exc:
+                logging.exception("MultiPV Stockfish analysis failed")
                 return {"ok": False, "error": str(exc), "variations": []}
             finally:
                 try:
-                    self.proc.stdin.write("setoption name MultiPV value 1\\n")
-                    self.proc.stdin.write("isready\\n")
-                    self.proc.stdin.flush()
-                    while True:
-                        line = self.proc.stdout.readline()
-                        if not line or line.strip() == "readyok":
-                            break
+                    self._write("setoption name MultiPV value 1")
+                    self._write("isready")
+                    self._wait_ready(15)
                 except Exception:
-                    pass
+                    logging.exception("Could not restore Stockfish MultiPV option")
 
     def stop_analysis(self):
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.stdin.write("stop\n")
-                self.proc.stdin.flush()
-            except Exception:
-                pass
+        try:
+            if self.proc and self.proc.poll() is None:
+                self._write("stop")
+        except Exception:
+            logging.exception("Could not stop Stockfish analysis")
 
     def shutdown(self):
         with self.lock:
@@ -383,20 +459,45 @@ class EngineAPI:
 
 
 def main():
-    api = EngineAPI()
-    html_file = resource_path("chess_db_prototype.html")
-    window = webview.create_window(
-        "ChessDB Studio — Stockfish 19",
-        url=html_file,
-        js_api=api,
-        width=1380,
-        height=860,
-        min_size=(960, 640),
-        background_color="#070709",
-    )
-    api.window = window
-    window.events.closed += api.shutdown
-    webview.start(debug=False)
+    log_path = configure_logging()
+    logging.info("Starting ChessDB Studio")
+    logging.info("Python executable: %s", sys.executable)
+    logging.info("Frozen build: %s", bool(getattr(sys, "frozen", False)))
+
+    try:
+        api = EngineAPI()
+        html_file = resource_path("chess_db_prototype.html")
+        if not os.path.isfile(html_file):
+            raise FileNotFoundError(f"No se encontró la interfaz: {html_file}")
+        analysis_file = resource_path("analysis_core.js")
+        if not os.path.isfile(analysis_file):
+            raise FileNotFoundError(f"No se encontró el módulo de análisis: {analysis_file}")
+
+        logging.info("HTML interface found: %s", html_file)
+        logging.info("Analysis module found: %s", analysis_file)
+
+        window = webview.create_window(
+            "ChessDB Studio — Stockfish 19",
+            url=html_file,
+            js_api=api,
+            width=1380,
+            height=860,
+            min_size=(960, 640),
+            background_color="#070709",
+        )
+        api.window = window
+        window.events.closed += api.shutdown
+
+        # This may take time or fail on some PCs. The GUI is created first so
+        # a Stockfish problem cannot prevent the application window from opening.
+        api.start_engine_autoload()
+
+        logging.info("Starting pywebview event loop")
+        webview.start(debug=False)
+        logging.info("pywebview event loop ended normally")
+    except Exception:
+        logging.exception("Fatal startup error. Diagnostic log: %s", log_path)
+        raise
 
 
 if __name__ == "__main__":
