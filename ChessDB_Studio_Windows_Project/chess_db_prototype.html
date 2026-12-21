@@ -4381,6 +4381,29 @@
         }
       }
 
+      // Protect imported games: an alternative move automatically starts a
+      // temporary analysis branch instead of truncating or overwriting the PGN.
+      const sourceGame = getActiveGame();
+      if (!appState.exploration && sourceGame && sourceGame.moves.length > 0) {
+        const recordedNext = sourceGame.moves[appState.ply];
+        const isRecordedContinuation = !!recordedNext && recordedNext.san === san;
+        if (!isRecordedContinuation) {
+          appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
+          appState.analysisArrowFen = null;
+          appState.analysisArrowMoves = [];
+          appState.lastEngineResult = null;
+          if (sfController.ready) {
+            appState.engineOn = true;
+            const engineToggle = document.getElementById('btn-toggle-engine');
+            if (engineToggle) {
+              engineToggle.textContent = 'Activo';
+              engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition';
+            }
+          }
+          showToast('Jugada alternativa: se abrió una línea de prueba. El PGN original permanece intacto.');
+        }
+      }
+
       // DATABASE MODE: sandbox lines are kept separately from the imported PGN.
       if (appState.exploration) {
         const nextState = applyMoveRaw(state, move);
