@@ -298,7 +298,7 @@
         ply: row.ply,
         move: row.san,
         phase: row.phase,
-        loss: round1(row.expectedPointsLoss || 0),
+        loss: Math.round((Number(row.expectedPointsLoss) || 0) * 1000) / 1000,
         winLoss: round1(row.winLoss || 0),
         bestSan: row.bestSan || "",
         bestVariation: row.bestVariation || [],
