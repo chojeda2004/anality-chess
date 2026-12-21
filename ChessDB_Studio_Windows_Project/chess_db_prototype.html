@@ -3711,10 +3711,6 @@
         renderArrow(null);
         return;
       }
-      if (appState.exploration) {
-        renderArrow(null);
-        return;
-      }
       const game = getActiveGame();
       const row = game && game.analysis && game.analysis.version === 3 &&
         game.analysis.moves ? game.analysis.moves[appState.ply] : null;
