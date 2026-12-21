@@ -203,9 +203,15 @@
         phase: row.phase,
         loss: round1(row.winLoss),
         bestSan: row.bestSan || "",
+        bestVariation: row.bestVariation || [],
+        tactical: !!row.tactical,
         badge: row.badge,
         explanation: row.explanation || ""
       }));
+    const averageCpl = selected.length
+      ? round1(selected.reduce((sum, row) => sum + (Number(row.cpl) || 0), 0) / selected.length)
+      : null;
+    const missedTactics = selected.filter(row => row.tactical && row.winLoss >= 3).length;
     const weakestPhase = Object.entries(phases)
       .filter(([, value]) => value && value.moves >= 2)
       .sort((a, b) => a[1].accuracy - b[1].accuracy)[0];
@@ -223,6 +229,8 @@
       volatilityMean: overall ? overall.volatilityMean : null,
       harmonicMean: overall ? overall.harmonicMean : null,
       moveCount: selected.length,
+      averageCpl,
+      missedTactics,
       counts,
       phases,
       weakness,
