@@ -3684,14 +3684,17 @@
       const isAc = appState.appMode === 'academy';
       const activeGame = getActiveGame();
       const moves = isAc ? appState.lessonMoves : activeGame.moves;
-      const curPly = isAc ? appState.lessonStep : appState.ply;
+      const curPly = isAc ? appState.lessonStep : (appState.exploration ? appState.exploration.basePly : appState.ply);
       const container = document.getElementById('move-list');
       document.getElementById('fen-input').value = toFEN(state);
 
       // Update Chess.com Review Coach Card
       const card = document.getElementById('review-coach-card');
-      if (!isAc && curPly > 0 && moves[curPly - 1]) {
-        const cm = moves[curPly - 1];
+      const reviewMove = !isAc && appState.exploration && appState.exploration.cursor > 0
+        ? appState.exploration.moves[appState.exploration.cursor - 1]
+        : (!isAc && curPly > 0 ? moves[curPly - 1] : null);
+      if (reviewMove) {
+        const cm = reviewMove;
         const bKey = cm.badge || nagToBadgeKey(cm.nag) || (cm.san.endsWith('#') ? 'checkmate' : 'excellent');
         const b = MOVE_BADGES[bKey] || MOVE_BADGES.excellent;
         card.classList.remove('hidden');
@@ -3807,8 +3810,43 @@
         if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
       }
 
+      if (!isAc && appState.exploration) {
+        const panel = document.createElement('div');
+        panel.className = 'mt-3 rounded-lg border border-emerald-800/70 bg-emerald-950/20 p-2 space-y-2';
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-200';
+        header.textContent = 'LÍNEA DE PRUEBA · EL PGN ORIGINAL NO SE MODIFICA';
+        panel.appendChild(header);
+        const line = document.createElement('div');
+        line.className = 'flex flex-wrap gap-1';
+        if (!appState.exploration.moves.length) {
+          line.textContent = 'Haz una jugada en el tablero para comenzar tu variante.';
+        } else {
+          appState.exploration.moves.forEach((move, index) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.dataset.explorePly = String(index + 1);
+            chip.className = 'px-1.5 py-1 rounded bg-black/70 border text-[10px] font-mono-code ' +
+              (index + 1 === appState.exploration.cursor ? 'border-emerald-400 text-white' : 'border-zinc-800 text-zinc-300');
+            chip.textContent = move.san;
+            line.appendChild(chip);
+          });
+          line.querySelectorAll('[data-explore-ply]').forEach(button => {
+            button.addEventListener('click', () => {
+              stopAutoplay();
+              appState.exploration.cursor = Number(button.dataset.explorePly);
+              appState.selectedSq = null;
+              appState.lastEngineResult = null;
+              renderAll();
+            });
+          });
+        }
+        panel.appendChild(line);
+        container.appendChild(panel);
+      }
+
       const commentBox = document.getElementById('move-comment');
-      if (!isAc && appState.ply > 0 && moves[appState.ply - 1]) {
+      if (!isAc && !appState.exploration && appState.ply > 0 && moves[appState.ply - 1]) {
         commentBox.disabled = false;
         commentBox.value = moves[appState.ply - 1].comment || '';
       } else {
