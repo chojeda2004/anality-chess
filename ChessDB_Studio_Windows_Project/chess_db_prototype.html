@@ -2420,6 +2420,101 @@
       return line;
     }
 
+    function pieceAttacksSquareDirect(board, fromR, fromC, toR, toC) {
+      const piece = board[fromR] && board[fromR][fromC];
+      if (!piece) return false;
+      const color = piece[0], type = piece[1];
+      const dr = toR - fromR, dc = toC - fromC;
+      const adr = Math.abs(dr), adc = Math.abs(dc);
+      if (type === "P") return dc !== 0 && adc === 1 && dr === (color === "w" ? -1 : 1);
+      if (type === "N") return (adr === 2 && adc === 1) || (adr === 1 && adc === 2);
+      if (type === "K") return Math.max(adr, adc) === 1;
+      const diagonal = adr === adc && adr > 0;
+      const straight = (dr === 0) !== (dc === 0);
+      if ((type === "B" && !diagonal) || (type === "R" && !straight) || (type === "Q" && !diagonal && !straight)) return false;
+      if (!["B","R","Q"].includes(type)) return false;
+      const stepR = Math.sign(dr), stepC = Math.sign(dc);
+      let r = fromR + stepR, c = fromC + stepC;
+      while (r !== toR || c !== toC) {
+        if (board[r][c]) return false;
+        r += stepR; c += stepC;
+      }
+      return true;
+    }
+
+    function detectTacticalMotifs(fen, bestmove) {
+      const motifs = [];
+      try {
+        const state = parseFEN(fen);
+        const move = parseUCI(state, bestmove);
+        if (!move) return motifs;
+        const mover = state.turn;
+        const enemy = mover === "w" ? "b" : "w";
+        const next = applyMoveRaw(state, move);
+        const movedPiece = next.board[move.toR][move.toC];
+        const pieceValue = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 };
+        const targets = [];
+        next.board.forEach((rank, r) => rank.forEach((piece, c) => {
+          if (!piece || piece[0] !== enemy || piece[1] === "K") return;
+          if (pieceAttacksSquareDirect(next.board, move.toR, move.toC, r, c)) targets.push(piece);
+        }));
+        const valuableTargets = targets.filter(piece => pieceValue[piece[1]] >= 3);
+        if (valuableTargets.length >= 2) motifs.push("posible horquilla");
+
+        const enemyKing = findKing(next.board, enemy);
+        if (enemyKing && isInCheck(next.board, enemy) &&
+            !pieceAttacksSquareDirect(next.board, move.toR, move.toC, enemyKing[0], enemyKing[1])) {
+          motifs.push("jaque descubierto");
+        }
+
+        if (enemyKing) {
+          const directions = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+          for (const [dr, dc] of directions) {
+            let r = enemyKing[0] + dr, c = enemyKing[1] + dc;
+            let firstEnemy = null;
+            while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+              const piece = next.board[r][c];
+              if (piece) {
+                if (!firstEnemy && piece[0] === enemy && piece[1] !== "K") firstEnemy = piece;
+                else if (firstEnemy && piece[0] === mover) {
+                  const orthogonal = dr === 0 || dc === 0;
+                  const slider = piece[1] === "Q" || (orthogonal && piece[1] === "R") || (!orthogonal && piece[1] === "B");
+                  if (slider) motifs.push("posible clavada");
+                  break;
+                } else break;
+              }
+              r += dr; c += dc;
+            }
+          }
+        }
+
+        const rays = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+        for (let r0 = 0; r0 < 8; r0++) for (let c0 = 0; c0 < 8; c0++) {
+          const slider = next.board[r0][c0];
+          if (!slider || slider[0] !== mover || !["R","B","Q"].includes(slider[1])) continue;
+          for (const [dr, dc] of rays) {
+            const diagonal = dr !== 0 && dc !== 0;
+            if ((slider[1] === "R" && diagonal) || (slider[1] === "B" && !diagonal)) continue;
+            let r = r0 + dr, c = c0 + dc, first = null;
+            while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+              const piece = next.board[r][c];
+              if (piece) {
+                if (piece[0] === enemy) {
+                  if (!first) first = piece;
+                  else {
+                    if (pieceValue[first[1]] > pieceValue[piece[1]] && pieceValue[first[1]] >= 5) motifs.push("posible enfilada");
+                    break;
+                  }
+                } else break;
+              }
+              r += dr; c += dc;
+            }
+          }
+        }
+      } catch (e) {}
+      return [...new Set(motifs)];
+    }
+
     async function classifyGameMoves(game, showFeedback = false) {
       if (!game || !Array.isArray(game.moves) || !game.moves.length) return;
       if (!window.ChessDBAnalysis) {
