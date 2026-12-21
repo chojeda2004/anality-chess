@@ -519,6 +519,8 @@
                 <span id="review-engine-meta" class="text-[9px] text-zinc-500">Motor y profundidad pendientes</span>
                 <button id="btn-review-revenge" type="button" disabled class="px-2 py-1 rounded-md bg-zinc-800 text-zinc-500 text-[9px] font-bold disabled:opacity-50">Practicar error</button>
               </div>
+              <p id="review-diagnostics" class="text-[9px] text-zinc-500">Pérdida media de centipeones: — · Oportunidades tácticas: —</p>
+              <div id="review-history-summary" class="rounded-lg border border-zinc-800 bg-black/50 p-2 text-[9px] text-zinc-400">El historial de rendimiento se formará conforme analices más partidas.</div>
             </div>
 
             <div class="flex items-center justify-between gap-2">
@@ -2657,6 +2659,38 @@
       if (meta) meta.textContent = game && game.analysisEngine
         ? game.analysisEngine.name + " · profundidad " + game.analysisEngine.depth + " · " + analysis.analyzedMoves + " jugadas"
         : "Motor y profundidad pendientes";
+      const diagnostics = document.getElementById("review-diagnostics");
+      if (diagnostics) {
+        const w = analysis && analysis.w ? analysis.w : null;
+        const b = analysis && analysis.b ? analysis.b : null;
+        const cpl = [w && w.averageCpl, b && b.averageCpl].filter(Number.isFinite);
+        const tactics = [w && w.missedTactics, b && b.missedTactics].filter(Number.isFinite).reduce((sum, value) => sum + value, 0);
+        diagnostics.textContent = "Pérdida media CPL: " + (cpl.length ? (cpl.reduce((a,b)=>a+b,0)/cpl.length).toFixed(0) : "—") +
+          " · Oportunidades tácticas no aprovechadas: " + (analysis ? tactics : "—");
+      }
+      const historyBox = document.getElementById("review-history-summary");
+      if (historyBox) {
+        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 2).slice(0, 10);
+        if (!analyzed.length) {
+          historyBox.textContent = "El historial de rendimiento se formará conforme analices más partidas.";
+        } else {
+          const average = color => {
+            const values = analyzed.map(item => item.analysis[color].accuracy).filter(Number.isFinite);
+            return values.length ? (values.reduce((a,b)=>a+b,0)/values.length).toFixed(1) + "%" : "—";
+          };
+          const weakCounts = { opening: 0, middlegame: 0, endgame: 0 };
+          analyzed.forEach(item => ["w","b"].forEach(color => {
+            const phases = item.analysis[color].phases || {};
+            const weakest = Object.entries(phases).filter(([,v]) => v && v.moves >= 2).sort((a,b)=>a[1].accuracy-b[1].accuracy)[0];
+            if (weakest) weakCounts[weakest[0]]++;
+          }));
+          const mostRepeated = Object.entries(weakCounts).sort((a,b)=>b[1]-a[1])[0];
+          const names = { opening: "apertura", middlegame: "medio juego", endgame: "final" };
+          historyBox.textContent = "Últimas " + analyzed.length + " partidas analizadas · precisión media: blancas " +
+            average("w") + " / negras " + average("b") + " · fase más débil recurrente: " +
+            (mostRepeated[1] ? names[mostRepeated[0]] : "aún sin datos suficientes");
+        }
+      }
     }
 
     const STORAGE_KEY_GAMES = 'chessdb_studio_saved_games_v1';
