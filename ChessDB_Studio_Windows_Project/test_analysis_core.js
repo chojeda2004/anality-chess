@@ -52,6 +52,31 @@ const brilliantSacrifice = A.classifyMove(
 );
 assert.equal(brilliantSacrifice.badge, "brilliant");
 
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+}), true);
+assert.equal(A.isBrilliantCandidate({
+  isBook: true, pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: false, nearBest: true, winBefore: 58, winAfter: 57.5
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: true, nearBest: false, winBefore: 58, winAfter: 57.5
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: true, nearBest: true, winBefore: 98, winAfter: 99
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 30
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 1, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5
+}), false);
+assert.equal(A.isBrilliantCandidate({
+  pieceValue: 3, exposed: true, nearBest: true, winBefore: 58, winAfter: 57.5, isCheckmate: true
+}), false);
+
 const bookMoveCannotBeBrilliant = A.classifyMove(
   { san: "Nc6", fromR: 3, fromC: 3, toR: 2, toC: 2 },
   { accuracy: 100, winLoss: 0, winBefore: 50, winAfter: 50, bestmove: "d4c6", brilliant: true },
