@@ -177,10 +177,11 @@
     if (move.san && move.san.endsWith("#")) return { badge: "checkmate", accuracy, winLoss: loss, isBest };
     if (isBook) return { badge: "book", accuracy, winLoss: loss, isBest };
     if (isBest && loss <= 0.05) return { badge: "best", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 97) return { badge: "excellent", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 85) return { badge: "inaccuracy", accuracy, winLoss: loss, isBest };
-    if (accuracy >= 65) return { badge: "mistake", accuracy, winLoss: loss, isBest };
-    return { badge: "blunder", accuracy, winLoss: loss, isBest };
+    if (accuracy >= 98) return { badge: "excellent", accuracy, winLoss: loss, isBest };
+    if (accuracy >= 94) return { badge: "good", accuracy, winLoss: loss, isBest };
+    if (accuracy >= 80) return { badge: "inaccuracy", accuracy, winLoss: loss, isBest };
+    if (accuracy >= 60) return { badge: "mistake", accuracy, winLoss: loss, isBest };
+    return { badge: "blunder", accuracy, winLoss: loss, isBest, missedWin: analysis.winBefore >= 90 && analysis.winAfter <= 50 };
   }
 
   function reportForColor(rows, color) {
@@ -190,7 +191,7 @@
     ["opening", "middlegame", "endgame"].forEach(phase => {
       phases[phase] = gameAccuracy(rows.filter(row => row.phase === phase), color);
     });
-    const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0, checkmate: 0 };
+    const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0, checkmate: 0 };
     selected.forEach(row => { if (counts[row.badge] !== undefined) counts[row.badge]++; });
     const critical = selected
       .filter(row => ["inaccuracy", "mistake", "blunder"].includes(row.badge))
@@ -226,7 +227,9 @@
       phases,
       weakness,
       plan,
-      critical
+      critical,
+      recLessonId: weakestPhase && weakestPhase[0] === "endgame" ? "end_opposition" : "op_london",
+      recCat: weakestPhase && weakestPhase[0] === "endgame" ? "endgames" : "openings"
     };
   }
 
@@ -236,6 +239,7 @@
       method: "Lichess-style Win% / move accuracy / volatility-weighted + harmonic game accuracy",
       engine: "Stockfish (UCI)",
       opening: detectOpening(game),
+      bookPlyCount: openingBookPlyCount(game),
       analyzedMoves: rows.length,
       w: reportForColor(rows, "w"),
       b: reportForColor(rows, "b"),
