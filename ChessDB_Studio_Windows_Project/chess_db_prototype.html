@@ -2900,6 +2900,9 @@
           move.winBefore = Math.round(winBeforePlayer * 100) / 100;
           move.winAfter = Math.round(winAfterPlayer * 100) / 100;
           move.winLoss = Math.round(winLoss * 100) / 100;
+          move.expectedPointsBefore = Math.round(expectedPointsBefore * 1000) / 1000;
+          move.expectedPointsAfter = Math.round(expectedPointsAfter * 1000) / 1000;
+          move.expectedPointsLoss = Math.round(expectedPointsLoss * 1000) / 1000;
           move.moveAccuracy = Math.round(accuracy * 10) / 10;
           move.bestMoveUci = bestmove;
           move.bestSan = bestSan;
@@ -2915,9 +2918,8 @@
           move.badge = badge;
           const baseExplanation = explanation || (classification.isBest
             ? "Stockfish confirma que has encontrado la mejor jugada."
-            : bestSan
-              ? "La alternativa principal era " + bestSan + ". Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria."
-              : "Pérdida estimada: " + move.winLoss + " puntos de probabilidad de victoria.");
+            : "Pérdida estimada: " + expectedPointsLoss.toFixed(2) + " puntos esperados (PE)." +
+              (bestSan ? " La alternativa principal era " + bestSan + "." : ""));
           move.reviewText = baseExplanation + (bestVariation.length > 1 ? " Línea principal: " + bestVariation.join(" ") : "");
 
           rows.push({
@@ -2932,6 +2934,9 @@
             winBeforePlayer,
             winAfterPlayer,
             winLoss,
+            expectedPointsBefore,
+            expectedPointsAfter,
+            expectedPointsLoss,
             accuracy,
             cpl: move.cpl,
             bestmove,
@@ -2960,7 +2965,7 @@
           name: sfController.nativeMode ? "Stockfish nativo" : "Stockfish WASM",
           depth,
           analyzedAt: new Date().toISOString(),
-          version: 3
+          version: 4
         };
         game.analyzed = true;
         game.analyzedAt = new Date().toLocaleDateString("es-ES");
@@ -3035,7 +3040,7 @@
     }
 
     function renderReviewDashboard(game) {
-      const analysis = game && game.analysis && game.analysis.version === 3 ? game.analysis : null;
+      const analysis = game && game.analysis && game.analysis.version === 4 ? game.analysis : null;
       const phaseIds = ["opening", "middlegame", "endgame"];
       const format = value => value && Number.isFinite(value.accuracy) ? value.accuracy.toFixed(1) + "%" : "—";
 
@@ -3154,7 +3159,7 @@
       }
       const historyBox = document.getElementById("review-history-summary");
       if (historyBox) {
-        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 3).slice(0, 10);
+        const analyzed = (appState.games || []).filter(item => item.analysis && item.analysis.version === 4).slice(0, 10);
         if (!analyzed.length) {
           historyBox.textContent = "El historial de rendimiento se formará conforme analices más partidas.";
         } else {
@@ -3510,7 +3515,7 @@
               <div class="text-[11px] text-zinc-400 truncate flex items-center gap-1.5">
                 <span class="font-mono-code text-red-400 font-semibold">${escapeHtml(g.eco)}</span>
                 <span class="truncate">• ${escapeHtml(g.event)}</span>
-                ${g.analysis && g.analysis.version === 3 && g.report ? `<span class="px-1.5 py-0.2 rounded bg-red-600/20 text-red-300 border border-red-700/40 text-[9px] font-mono-code shrink-0">${g.report.w.accuracy}%/${g.report.b.accuracy}%</span>` : ''}
+                ${g.analysis && g.analysis.version === 4 && g.report ? `<span class="px-1.5 py-0.2 rounded bg-red-600/20 text-red-300 border border-red-700/40 text-[9px] font-mono-code shrink-0">${g.report.w.accuracy}%/${g.report.b.accuracy}%</span>` : ''}
               </div>
               <button type="button" data-delete-id="${g.id}" title="Eliminar partida" class="delete-game-btn opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-600/30 text-zinc-400 hover:text-white transition shrink-0">
                 <i data-lucide="trash-2" class="w-3 h-3"></i>
@@ -3855,7 +3860,7 @@
         return;
       }
       const game = getActiveGame();
-      const row = game && game.analysis && game.analysis.version === 3 &&
+      const row = game && game.analysis && game.analysis.version === 4 &&
         game.analysis.moves ? game.analysis.moves[appState.ply] : null;
       if (!row || !row.bestmove) {
         renderArrow(null);
@@ -3909,7 +3914,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        const rep = activeGame.analysis && activeGame.analysis.version === 3 ? activeGame.report : null;
+        const rep = activeGame.analysis && activeGame.analysis.version === 4 ? activeGame.report : null;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
