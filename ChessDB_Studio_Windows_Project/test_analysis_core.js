@@ -44,4 +44,33 @@ assert.equal(timedReport.w.averageTimeSpent, 7.5);
 assert.equal(timedReport.b.averageTimeSpent, 9);
 assert.equal(timedReport.w.timeTrackedMoves, 1);
 
+
+const brilliantSacrifice = A.classifyMove(
+  { san: "Nc6", fromR: 3, fromC: 3, toR: 2, toC: 2 },
+  { accuracy: 99.5, winLoss: 0.5, winBefore: 58, winAfter: 57.5, bestmove: "d4c6", brilliant: true },
+  false
+);
+assert.equal(brilliantSacrifice.badge, "brilliant");
+
+const bookMoveCannotBeBrilliant = A.classifyMove(
+  { san: "Nc6", fromR: 3, fromC: 3, toR: 2, toC: 2 },
+  { accuracy: 100, winLoss: 0, winBefore: 50, winAfter: 50, bestmove: "d4c6", brilliant: true },
+  true
+);
+assert.equal(bookMoveCannotBeBrilliant.badge, "book");
+
+const phaseRows = [
+  { color: "w", winBefore: 50, winAfter: 51, accuracy: 99, phase: "opening" },
+  { color: "b", winBefore: 51, winAfter: 49, accuracy: 97, phase: "opening" },
+  { color: "w", winBefore: 49, winAfter: 48, accuracy: 96, phase: "middlegame" },
+  { color: "b", winBefore: 48, winAfter: 47, accuracy: 95, phase: "middlegame" },
+  { color: "w", winBefore: 47, winAfter: 47, accuracy: 100, phase: "endgame" },
+  { color: "b", winBefore: 47, winAfter: 46, accuracy: 94, phase: "endgame" }
+];
+const phaseReport = A.summarize(phaseRows, { opening: "Prueba", eco: "—", moves: [] });
+assert.equal(phaseReport.w.phases.opening.moves, 1);
+assert.equal(phaseReport.w.phases.middlegame.moves, 1);
+assert.equal(phaseReport.w.phases.endgame.moves, 1);
+assert.ok(phaseReport.w.phases.opening.accuracy >= 0 && phaseReport.w.phases.opening.accuracy <= 100);
+
 console.log("analysis_core: all tests passed");
