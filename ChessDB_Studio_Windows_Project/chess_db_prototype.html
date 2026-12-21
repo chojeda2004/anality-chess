@@ -4486,6 +4486,54 @@
       });
     }
 
+    function refreshAcademyEnginePanel(result = appState.lastEngineResult) {
+      const status = document.getElementById('coach-engine-status');
+      const evalNode = document.getElementById('coach-engine-eval');
+      const bestNode = document.getElementById('coach-engine-best');
+      const pvNode = document.getElementById('coach-engine-pv');
+      const exploreButton = document.getElementById('btn-academy-explore');
+      const returnButton = document.getElementById('btn-academy-return');
+      const help = document.getElementById('coach-engine-help');
+      if (!status) return;
+
+      const branch = !!appState.academyExploration;
+      const complete = appState.lessonStep >= appState.lessonMoves.length;
+      if (status) {
+        if (!sfController.ready) status.textContent = 'Stockfish 19 se está iniciando…';
+        else if (appState.engineOn) status.textContent = branch
+          ? 'Motor activo · analizando tu línea alternativa'
+          : 'Motor activo · analizando la posición de la lección';
+        else status.textContent = 'Stockfish 19 listo · motor pausado';
+      }
+      if (evalNode) {
+        if (result && Number.isFinite(result.score)) {
+          const score = result.mateIn !== null && result.mateIn !== undefined
+            ? ((result.mateIn > 0 ? '+M' : '-M') + Math.abs(result.mateIn))
+            : ((result.score >= 0 ? '+' : '') + (result.score / 100).toFixed(2));
+          evalNode.textContent = score;
+        } else evalNode.textContent = appState.engineOn ? '…' : '—';
+      }
+      if (bestNode) bestNode.textContent = result && result.bestSan ? result.bestSan : '—';
+      if (pvNode) pvNode.textContent = result && result.pv && result.pv.length
+        ? result.pv.join(' ')
+        : (appState.engineOn ? 'Esperando la evaluación del motor…' : 'Activa Stockfish para ver la mejor continuación.');
+
+      if (exploreButton) {
+        exploreButton.disabled = !complete && !branch;
+        exploreButton.classList.toggle('hidden', branch);
+        exploreButton.textContent = complete ? 'Explorar continuación' : 'Completa la apertura primero';
+      }
+      if (returnButton) returnButton.classList.toggle('hidden', !branch);
+      if (help) {
+        help.textContent = branch
+          ? 'Línea libre activa. Mueve piezas de blancas o negras; cada posición nueva se enviará a Stockfish. Pulsa “Volver a la línea de apertura” para descartar esta variante y recuperar la posición teórica final.'
+          : complete
+            ? 'La línea estudiada terminó. Activa Stockfish y explora continuaciones moviendo cualquier pieza; el motor mostrará la mejor respuesta del rival.'
+            : 'Completa la línea teórica o la práctica para desbloquear la exploración libre. También puedes activar el motor para evaluar la posición actual durante el estudio.';
+      }
+      updateEngineToggleButtons();
+    }
+
     function renderCoach() {
       const emptyEl = document.getElementById('coach-empty-state');
       const activeEl = document.getElementById('coach-active-content');
@@ -4500,10 +4548,17 @@
       const lesson = getActiveLesson();
       const variant = getActiveVariant(lesson);
       const isPractice = appState.academyMode === 'practice';
-      document.getElementById('coach-mode-pill').textContent = isPractice ? 'PRÁCTICA ACTIVA' : 'TEORÍA GUIADA';
-      document.getElementById('coach-step-counter').textContent = `Paso ${appState.lessonStep} / ${appState.lessonMoves.length}`;
+      const freeLine = !!appState.academyExploration;
+      document.getElementById('coach-mode-pill').textContent = freeLine
+        ? 'ANÁLISIS DE CONTINUACIÓN'
+        : (isPractice ? 'PRÁCTICA ACTIVA' : 'TEORÍA GUIADA');
+      document.getElementById('coach-step-counter').textContent = freeLine
+        ? `Variante ${appState.academyExploration.cursor} / ${appState.academyExploration.moves.length}`
+        : `Paso ${appState.lessonStep} / ${appState.lessonMoves.length}`;
       document.getElementById('coach-lesson-title').textContent = lesson.variants ? `${lesson.title.replace(' (Todas las Variantes)', '')}: ${variant.name}` : lesson.title;
-      document.getElementById('coach-lesson-goal').textContent = variant.goal || lesson.goal;
+      document.getElementById('coach-lesson-goal').textContent = freeLine
+        ? 'Explora continuaciones alternativas a partir de la posición final de esta línea.'
+        : (variant.goal || lesson.goal);
 
       const varBar = document.getElementById('coach-variant-bar');
       const varSelect = document.getElementById('coach-variant-select');
@@ -4521,7 +4576,12 @@
       const theoryNav = document.getElementById('theory-nav-controls');
       const theoryCard = document.getElementById('theory-explanation-card');
 
-      if (isPractice) {
+      if (freeLine) {
+        practiceBox.classList.add('hidden');
+        theoryNav.classList.add('hidden');
+        document.getElementById('opening-anim-panel').classList.add('hidden');
+        theoryCard.classList.remove('hidden');
+      } else if (isPractice) {
         practiceBox.classList.remove('hidden');
         theoryNav.classList.add('hidden');
         document.getElementById('opening-anim-panel').classList.add('hidden');
@@ -4543,7 +4603,12 @@
         theoryCard.classList.remove('hidden');
       }
 
-      if (appState.lessonStep === 0) {
+      if (freeLine) {
+        document.getElementById('coach-move-badge').textContent = 'Línea libre';
+        document.getElementById('coach-why-text').textContent = 'La secuencia de apertura terminó. Ahora puedes mover cualquier pieza de ambos bandos para investigar otros planes y respuestas.';
+        document.getElementById('coach-whynot-text').textContent = 'Stockfish vuelve a analizar la posición después de cada jugada y muestra su continuación principal con una flecha en el tablero.';
+        document.getElementById('coach-concept-tag').textContent = 'Exploración con motor';
+      } else if (appState.lessonStep === 0) {
         document.getElementById('coach-move-badge').textContent = 'Posición inicial';
         document.getElementById('coach-why-text').textContent = variant.introWhy || lesson.introWhy;
         document.getElementById('coach-whynot-text').textContent = variant.introWhyNot || lesson.introWhyNot;
@@ -4556,8 +4621,9 @@
         document.getElementById('coach-concept-tag').textContent = cur.concept;
       }
 
-      document.getElementById('btn-coach-prev').disabled = appState.lessonStep === 0;
-      document.getElementById('btn-coach-next').disabled = appState.lessonStep >= appState.lessonMoves.length;
+      document.getElementById('btn-coach-prev').disabled = freeLine || appState.lessonStep === 0;
+      document.getElementById('btn-coach-next').disabled = freeLine || appState.lessonStep >= appState.lessonMoves.length;
+      refreshAcademyEnginePanel();
     }
 
     function renderAll() {
