@@ -3353,6 +3353,7 @@
       activeGameId: null,
       ply: 0,
       exploration: null,
+      academyExploration: null,
       analysisArrowFen: null,
       analysisArrowMoves: [],
       flipped: false,
@@ -3424,6 +3425,11 @@
 
     function getCurrentBoardState() {
       if (appState.appMode === 'academy') {
+        if (appState.academyExploration) {
+          const line = appState.academyExploration;
+          const visibleMoves = line.moves.slice(0, line.cursor);
+          return parseFEN(visibleMoves.length ? visibleMoves[visibleMoves.length - 1].fenAfter : line.baseFen);
+        }
         const lesson = getActiveLesson();
         if (appState.lessonStep === 0) return parseFEN(lesson.startFen || START_FEN);
         const m = appState.lessonMoves[appState.lessonStep - 1];
@@ -3463,9 +3469,35 @@
       else if (appState.activeTab === 'coach') renderCoach();
     }
 
+    function updateEngineToggleButtons() {
+      const enabled = !!appState.engineOn;
+      const globalButton = document.getElementById('btn-toggle-engine');
+      const academyButton = document.getElementById('btn-academy-engine-toggle');
+      [globalButton, academyButton].forEach(button => {
+        if (!button) return;
+        button.textContent = enabled ? 'Pausar Stockfish' : 'Activar Stockfish';
+        button.className = enabled
+          ? 'px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition'
+          : 'px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700 transition';
+      });
+    }
+
+    function setEngineEnabled(enabled, render = true) {
+      appState.engineOn = !!enabled;
+      updateEngineToggleButtons();
+      if (render) {
+        if (appState.engineOn) renderEngine(getCurrentBoardState());
+        else {
+          sfController.stop();
+          renderEngine(getCurrentBoardState());
+        }
+      }
+    }
+
     function updateExplorationButton() {
       const button = document.getElementById('btn-analysis-variation');
       if (!button) return;
+      button.classList.toggle('hidden', appState.appMode !== 'db');
       const label = button.querySelector('span');
       const active = appState.appMode === 'db' && !!appState.exploration;
       if (label) label.textContent = active ? 'Volver al PGN' : 'Probar jugadas';
@@ -3475,41 +3507,101 @@
       button.className = active
         ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-xs text-white border border-emerald-500 transition'
         : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-xs text-emerald-100 border border-emerald-700/70 transition';
+      button.classList.toggle('hidden', appState.appMode !== 'db');
+    }
+
+    function startAnalysisExploration() {
+      if (appState.appMode !== 'db' || appState.exploration) return;
+      const game = getActiveGame();
+      appState.exploration = {
+        sourceGameId: game ? game.id : appState.activeGameId,
+        basePly: appState.ply,
+        previousEngineOn: !!appState.engineOn,
+        moves: [],
+        cursor: 0
+      };
+      appState.analysisArrowFen = null;
+      appState.analysisArrowMoves = [];
+      appState.lastEngineResult = null;
+      appState.selectedSq = null;
+      setEngineEnabled(true, false);
+      showToast('Línea de prueba activada. Stockfish analizará tus jugadas sin modificar el PGN.');
+      renderAll();
+    }
+
+    function exitAnalysisExploration(render = true) {
+      const line = appState.exploration;
+      if (!line) return;
+      if (line.sourceGameId && appState.games.some(game => game.id === line.sourceGameId)) {
+        appState.activeGameId = line.sourceGameId;
+      }
+      appState.ply = Math.max(0, Math.min(line.basePly, getActiveGame().moves.length));
+      appState.exploration = null;
+      appState.analysisArrowFen = null;
+      appState.analysisArrowMoves = [];
+      appState.lastEngineResult = null;
+      appState.selectedSq = null;
+      setEngineEnabled(!!line.previousEngineOn, false);
+      if (render) {
+        renderAll();
+        showToast('PGN original restaurado. La línea de prueba se descartó sin modificar la partida.');
+      }
     }
 
     function toggleAnalysisExploration() {
-      if (appState.appMode !== 'db') {
-        showToast('El modo de prueba está disponible en Base & Análisis.');
-        return;
+      if (appState.appMode !== 'db') return;
+      if (appState.exploration) exitAnalysisExploration();
+      else startAnalysisExploration();
+    }
+
+    function beginAcademyExploration(enableEngine = true) {
+      if (appState.appMode !== 'academy') return false;
+      if (appState.lessonStep < appState.lessonMoves.length) {
+        showToast('Primero completa la línea de la apertura para explorar continuaciones libres.');
+        return false;
       }
-      if (appState.exploration) {
-        appState.exploration = null;
-        appState.analysisArrowFen = null;
-        appState.analysisArrowMoves = [];
-        appState.lastEngineResult = null;
-        appState.engineOn = false;
-        const engineToggle = document.getElementById('btn-toggle-engine');
-        if (engineToggle) {
-          engineToggle.textContent = 'Pausado';
-          engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition';
-        }
-        showToast('Volviste a la partida original. El PGN no fue modificado.');
-      } else {
-        appState.exploration = { basePly: appState.ply, moves: [], cursor: 0 };
-        appState.analysisArrowFen = null;
-        appState.analysisArrowMoves = [];
-        appState.lastEngineResult = null;
-        appState.selectedSq = null;
-        if (sfController.ready) {
-          appState.engineOn = true;
-          const engineToggle = document.getElementById('btn-toggle-engine');
-          if (engineToggle) {
-            engineToggle.textContent = 'Activo';
-            engineToggle.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition';
-          }
-        }
-        showToast('Línea de prueba activada. Tus jugadas no cambian el PGN original.');
+      if (!appState.academyExploration) {
+        const lesson = getActiveLesson();
+        const lastMove = appState.lessonMoves[appState.lessonMoves.length - 1];
+        appState.academyExploration = {
+          lessonId: appState.activeLessonId,
+          variantIdx: appState.activeVariantIdx,
+          baseFen: lastMove ? lastMove.fenAfter : (lesson.startFen || START_FEN),
+          moves: [],
+          cursor: 0
+        };
       }
+      appState.selectedSq = null;
+      appState.practiceHintMove = null;
+      if (enableEngine) setEngineEnabled(true, false);
+      renderAll();
+      if (enableEngine) showToast('Modo de continuación activado. Stockfish analizará cada jugada y respuesta.');
+      return true;
+    }
+
+    function exitAcademyExploration() {
+      if (!appState.academyExploration) return;
+      appState.academyExploration = null;
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      renderAll();
+      showToast('Volviste a la posición final de la línea estudiada.');
+    }
+
+    function appendAcademyExplorationMove(state, move, san) {
+      const line = appState.academyExploration;
+      const nextState = applyMoveRaw(state, move);
+      line.moves = line.moves.slice(0, line.cursor);
+      line.moves.push({
+        san, fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC,
+        promo: move.promo || null, captured: move.captured || null,
+        isEP: !!move.isEP, isCastle: move.isCastle || null,
+        fenAfter: toFEN(nextState), comment: ''
+      });
+      line.cursor = line.moves.length;
+      appState.selectedSq = null;
+      appState.lastEngineResult = null;
+      playMoveSound(move.captured ? 'capture' : 'move');
       renderAll();
     }
 
