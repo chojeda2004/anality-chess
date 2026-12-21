@@ -35,4 +35,13 @@ assert.equal(uci, "e2e4");
 const categories = A.classifyMove({san:"e4",fromR:6,fromC:4,toR:4,toC:4},{accuracy:100,winLoss:0,bestmove:"e2e4"},false);
 assert.equal(categories.badge, "best");
 
+
+const timedReport = A.summarize([
+  { ply: 1, color: "w", san: "e4", phase: "opening", winBefore: 50, winAfter: 50, accuracy: 100, cpl: 0, clockSpentSeconds: 7.5, badge: "best" },
+  { ply: 2, color: "b", san: "e5", phase: "opening", winBefore: 50, winAfter: 50, accuracy: 100, cpl: 0, clockSpentSeconds: 9, badge: "best" }
+], { opening: "Apertura personalizada", eco: "—", moves: [] });
+assert.equal(timedReport.w.averageTimeSpent, 7.5);
+assert.equal(timedReport.b.averageTimeSpent, 9);
+assert.equal(timedReport.w.timeTrackedMoves, 1);
+
 console.log("analysis_core: all tests passed");
