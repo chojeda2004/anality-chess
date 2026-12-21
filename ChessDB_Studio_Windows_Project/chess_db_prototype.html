@@ -2536,15 +2536,12 @@
       if (attackedTargets > 0) kinds.push("new-attack");
       if (attackedTargets >= 2) kinds.push("fork");
 
-      const movedPiece = next.board[move.toR][move.toC];
-      const sacrificeExposed = !!movedPiece &&
-        ["N", "B", "R", "Q"].includes(movedPiece[1]) &&
-        isSquareAttacked(next.board, move.toR, move.toC, enemy);
-      if (sacrificeExposed) kinds.push("offered-piece");
-
+      // A square being attacked is not automatically a sacrifice: a pinned
+      // attacker may be unable to capture. Legal capture availability is checked
+      // from the move-review loop, where the opponent's legal replies are known.
       return {
         kinds,
-        sacrificeExposed,
+        sacrificeExposed: false,
         attackedTargets,
         givesCheck,
         tacticalThreat: kinds.length > 0
@@ -2816,7 +2813,7 @@
 
           const sacrificeIsExposed = !!movedPiece &&
             pieceValues[pieceType] >= 3 &&
-            (playedProfile.sacrificeExposed || opponentCapturesOffered.length > 0);
+            opponentCapturesOffered.length > 0;
           const brilliantSacrifice = window.ChessDBAnalysis.isBrilliantCandidate({
             isBook,
             pieceValue: pieceValues[pieceType],
