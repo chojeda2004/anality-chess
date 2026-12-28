@@ -2219,9 +2219,9 @@
       brilliant: {
         label: 'Brillante',
         short: '!!',
-        color: '#1bada6',
-        sqTint: 'rgba(27, 173, 166, 0.42)',
-        desc: '¡Jugada brillante! Sacrificio o recurso táctico excepcional.',
+        color: '#8b5cf6',
+        sqTint: 'rgba(139, 92, 246, 0.34)',
+        desc: 'Sacrificio táctico justificado según el análisis del motor.',
         svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17.5" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="15" fill="#ffffff">!!</text></svg>`
       },
       great: {
@@ -2247,6 +2247,22 @@
         sqTint: 'rgba(150, 188, 75, 0.32)',
         desc: 'Jugada excelente que mantiene la posición muy sólida.',
         svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v8H4v-8h3zm0 0l4-7a2 2 0 0 1 3 1.7V10h4.5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.3 20H7"/></svg>`
+      },
+      good: {
+        label: 'Buena jugada',
+        short: '✓',
+        color: '#38bdf8',
+        sqTint: 'rgba(56, 189, 248, 0.30)',
+        desc: 'Jugada sólida que mantiene la posición.',
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>`
+      },
+      missedWin: {
+        label: 'Oportunidad perdida',
+        short: '?!',
+        color: '#d97706',
+        sqTint: 'rgba(217, 119, 6, 0.30)',
+        desc: 'No se aprovechó una oportunidad importante dejada por el rival.',
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`
       },
       book: {
         label: 'Movimiento de libro',
@@ -3156,6 +3172,7 @@
           if (isDest && destBadgeKey && MOVE_BADGES[destBadgeKey]) {
             inlineStyle = `style="box-shadow: inset 0 0 0 999px ${MOVE_BADGES[destBadgeKey].sqTint};"`;
           }
+          if (isDest && destBadgeKey === 'brilliant') classes.push('brilliant-square');
 
           // Decide which badge (if any) sits on this square
           let badgeHtml = '';
@@ -3173,7 +3190,7 @@
             badgeHtml = `<span class="move-badge-on-board" style="background:${b.color};" title="${b.label}">${b.svg}</span>`;
           } else if (isDest && destBadgeKey && MOVE_BADGES[destBadgeKey] && destBadgeKey !== 'resign') {
             const b = MOVE_BADGES[destBadgeKey];
-            badgeHtml = `<span class="move-badge-on-board" style="background:${b.color};" title="${b.label}">${b.svg}</span>`;
+            badgeHtml = `<span class="move-badge-on-board ${destBadgeKey === 'brilliant' ? 'brilliant-badge' : ''}" style="background:${b.color};" title="${b.label}">${b.svg}</span>`;
           }
 
           const coordColor = isLight ? 'text-[#8c232c]' : 'text-[#f3e5e5]';
@@ -3185,6 +3202,13 @@
         }
       }
       boardEl.innerHTML = html;
+      if (!isAc && lastMove && destBadgeKey === 'brilliant') {
+        const celebrationKey = (activeGame?.id || 'game') + ':' + appState.ply;
+        if (appState.lastCelebratedMoveKey !== celebrationKey) {
+          appState.lastCelebratedMoveKey = celebrationKey;
+          triggerBrilliantCelebration(lastMove);
+        }
+      }
 
       boardEl.querySelectorAll('.square').forEach(sq => {
         const r = parseInt(sq.dataset.r, 10);
@@ -3200,7 +3224,36 @@
       });
     }
 
-    function renderArrow(move, color = 'rgba(239, 68, 68, 0.88)') {
+    function triggerBrilliantCelebration(move) {
+      const layer = document.getElementById('piece-anim-layer');
+      if (!layer || !move) return;
+      const row = appState.flipped ? 7 - move.toR : move.toR;
+      const col = appState.flipped ? 7 - move.toC : move.toC;
+      const cx = ((col + 0.5) / 8) * 100;
+      const cy = ((row + 0.5) / 8) * 100;
+      const burst = document.createElement('div');
+      burst.className = 'brilliant-celebration';
+      burst.style.setProperty('--cx', cx + '%');
+      burst.style.setProperty('--cy', cy + '%');
+      const colors = ['#a78bfa','#67e8f9','#f5d76e','#ffffff','#c4b5fd'];
+      for (let i=0; i<22; i++) {
+        const particle = document.createElement('span');
+        particle.className = 'brilliant-particle';
+        const angle = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.35;
+        const distance = 55 + Math.random() * 105;
+        particle.style.setProperty('--x', cx + '%');
+        particle.style.setProperty('--y', cy + '%');
+        particle.style.setProperty('--dx', Math.cos(angle) * distance + 'px');
+        particle.style.setProperty('--dy', Math.sin(angle) * distance + 'px');
+        particle.style.setProperty('--size', (3 + Math.random() * 5) + 'px');
+        particle.style.setProperty('--particle', colors[i % colors.length]);
+        burst.appendChild(particle);
+      }
+      layer.appendChild(burst);
+      setTimeout(() => burst.remove(), 1400);
+    }
+
+    function renderArrow(move, color = 'rgba(45, 212, 191, 0.88)') {
       const svg = document.getElementById('board-arrows');
       if (!move) { svg.innerHTML = ''; return; }
       const mapCoord = (r, c) => [(appState.flipped ? 7 - c : c) * 100 + 50, (appState.flipped ? 7 - r : r) * 100 + 50];
@@ -3238,6 +3291,10 @@
         iconEl.innerHTML = b.svg;
         document.getElementById('review-move-title').textContent = `${cm.san} — ${b.label}`;
         document.getElementById('review-move-desc').textContent = cm.comment || cm.reviewText || b.desc;
+        const metrics = document.getElementById('review-move-metrics');
+        if (metrics) metrics.textContent = cm.analysisSource === 'Stockfish'
+          ? 'Stockfish · profundidad ' + cm.analysisDepth + ' · pérdida ' + (Number(cm.cpl)||0) + ' cp'
+          : 'Anotación no verificada por Stockfish';
         const ev = cm.evalCp !== undefined ? ((cm.evalCp >= 0 ? '+' : '') + (cm.evalCp / 100).toFixed(2)) : '0.00';
         document.getElementById('review-eval-pill').textContent = cm.san.endsWith('#') ? '#' : ev;
       } else {
@@ -3248,8 +3305,9 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        if (!activeGame.report && activeGame.moves.length > 0) classifyGameMoves(activeGame, false);
-        const rep = activeGame.report;
+        const rep = activeGame.analysisSource === 'Stockfish' ? activeGame.report : null;
+        const methodLabel = document.getElementById('accuracy-method');
+        if (methodLabel) methodLabel.textContent = rep ? 'Stockfish · precisión estimada' : 'Pulsa «Analizar con Stockfish»';
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
@@ -3280,8 +3338,8 @@
           document.getElementById('acc-black-pct').textContent = '—%';
           document.getElementById('acc-black-bar').style.width = '0%';
           document.getElementById('advice-counts').innerHTML = '';
-          document.getElementById('advice-weakness').textContent = 'Juega o importa una partida y pulsa Auto-clasificar para obtener tu diagnóstico.';
-          document.getElementById('advice-plan').textContent = 'Aquí aparecerán recomendaciones personalizadas según tus errores.';
+          document.getElementById('advice-weakness').textContent = 'Importa una partida PGN y pulsa «Analizar con Stockfish» para obtener un diagnóstico del motor.';
+          document.getElementById('advice-plan').textContent = 'El plan de mejora se generará después de analizar las posiciones con Stockfish.';
         }
         document.getElementById('improvement-coach-details').classList.toggle('hidden', !appState.adviceOpen);
       } else {
