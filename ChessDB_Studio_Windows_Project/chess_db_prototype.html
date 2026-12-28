@@ -1141,6 +1141,8 @@
       nativeReqSeq: 0,
       reviewRequest: null,
       reviewBusy: false,
+      workerSearchActive: false,
+      reviewSearchStopWaiter: null,
       init() {
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
@@ -1177,6 +1179,13 @@
           clearTimeout(request.timer);
           request.reject(new Error('Stockfish dejó de responder durante la revisión.'));
         }
+        if (this.reviewSearchStopWaiter) {
+          const waiter = this.reviewSearchStopWaiter;
+          this.reviewSearchStopWaiter = null;
+          clearTimeout(waiter.timer);
+          waiter.reject(new Error('No se pudo detener el análisis anterior de Stockfish.'));
+        }
+        this.workerSearchActive = false;
         this.failed = true;
         this.ready = false;
         if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
@@ -1203,12 +1212,20 @@
             if (wdlMatch) request.latest.wdl = wdlMatch.slice(1, 4).map(Number);
           }
           return;
-        } else if (this.reviewRequest && line.startsWith('bestmove ')) {
-          const request = this.reviewRequest;
-          this.reviewRequest = null;
-          clearTimeout(request.timer);
-          request.latest.bestmove = line.split(/\s+/)[1] || null;
-          request.resolve(request.latest);
+        } else if (line.startsWith('bestmove ')) {
+          this.workerSearchActive = false;
+          if (this.reviewRequest) {
+            const request = this.reviewRequest;
+            this.reviewRequest = null;
+            clearTimeout(request.timer);
+            request.latest.bestmove = line.split(/\s+/)[1] || null;
+            request.resolve(request.latest);
+          } else if (this.reviewSearchStopWaiter) {
+            const waiter = this.reviewSearchStopWaiter;
+            this.reviewSearchStopWaiter = null;
+            clearTimeout(waiter.timer);
+            waiter.resolve();
+          }
           return;
         } else if (line === 'readyok') {
           this.ready = true;
@@ -1285,6 +1302,19 @@
             return { depth: result.depth || reviewDepth, score_cp: result.score_cp, mate_in: result.mate_in, wdl: result.wdl || null, bestmove: result.bestmove, nodes: result.nodes || 0, time_ms: result.time_ms || 0 };
           }
           if (!this.worker) throw new Error('El motor Stockfish del navegador no está disponible.');
+          if (this.workerSearchActive) {
+            await new Promise((resolve, reject) => {
+              const waiter = { resolve, reject, timer: null };
+              waiter.timer = setTimeout(() => {
+                if (this.reviewSearchStopWaiter !== waiter) return;
+                this.reviewSearchStopWaiter = null;
+                reject(new Error('Stockfish no terminó el análisis anterior al iniciar la revisión.'));
+              }, 12000);
+              this.reviewSearchStopWaiter = waiter;
+              try { this.worker.postMessage('stop'); }
+              catch (error) { this.reviewSearchStopWaiter = null; clearTimeout(waiter.timer); reject(error); }
+            });
+          }
           return await new Promise((resolve, reject) => {
             const request = { resolve, reject, latest: { depth: 0, score_cp: null, mate_in: null, wdl: null, bestmove: null }, timer: null };
             request.timer = setTimeout(() => {
@@ -1296,6 +1326,7 @@
             try {
               this.worker.postMessage('stop');
               this.worker.postMessage('position fen ' + toFEN(state));
+              this.workerSearchActive = true;
               this.worker.postMessage('go depth ' + reviewDepth);
             } catch (error) {
               this.reviewRequest = null;
@@ -1343,6 +1374,7 @@
         this.currentState = state;
         this.worker.postMessage('stop');
         this.worker.postMessage('position fen ' + toFEN(state));
+        this.workerSearchActive = true;
         this.worker.postMessage('go depth ' + depth);
         return true;
       },
