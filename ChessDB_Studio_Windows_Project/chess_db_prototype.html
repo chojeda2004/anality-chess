@@ -11,12 +11,43 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --sq-light: #f3e5e5;
-      --sq-dark: #8c232c;
-      --sq-selected: rgba(239, 68, 68, 0.58);
-      --sq-last: rgba(248, 113, 113, 0.36);
-      --sq-check: radial-gradient(circle, rgba(255,30,30,0.92) 0%, rgba(185,28,28,0.5) 65%, transparent 100%);
+      --sq-light: #e8ece5;
+      --sq-dark: #789188;
+      --sq-selected: rgba(20, 184, 166, 0.56);
+      --sq-last: rgba(245, 196, 81, 0.34);
+      --sq-check: radial-gradient(circle, rgba(239,68,68,0.92) 0%, rgba(185,28,28,0.5) 65%, transparent 100%);
     }
+    body { background-color: #0b1116; }
+    .brilliant-square {
+      position:relative; z-index:2;
+      box-shadow:inset 0 0 0 999px rgba(139,92,246,.23),inset 0 0 0 2px rgba(103,232,249,.95),0 0 16px rgba(139,92,246,.72);
+      animation:brilliantSquareGlow 1.7s ease-in-out infinite alternate;
+    }
+    .brilliant-square::after {
+      content:''; position:absolute; inset:4%; border-radius:18%; pointer-events:none;
+      background:radial-gradient(circle,rgba(103,232,249,.2),rgba(139,92,246,.12) 54%,transparent 76%);
+      animation:brilliantPulse 1.4s ease-out infinite;
+    }
+    .move-badge-on-board.brilliant-badge {
+      width:48%;height:48%;top:-9%;right:-9%;border:2px solid rgba(255,255,255,.96);
+      background:linear-gradient(135deg,#8b5cf6,#06b6d4 58%,#f5d76e)!important;
+      box-shadow:0 0 0 3px rgba(139,92,246,.24),0 0 12px rgba(34,211,238,.95),0 0 28px rgba(139,92,246,.85);
+      animation:brilliantBadgeEntrance .62s cubic-bezier(.18,.9,.25,1.35) both,brilliantAura 1.8s ease-in-out .62s infinite alternate;
+    }
+    .brilliant-celebration {position:absolute;inset:0;z-index:24;pointer-events:none;overflow:hidden;background:radial-gradient(circle at var(--cx) var(--cy),rgba(103,232,249,.3),rgba(139,92,246,.12) 22%,transparent 56%);animation:celebrationFade 1.25s ease-out forwards}
+    .brilliant-particle {position:absolute;left:var(--x);top:var(--y);width:var(--size);height:var(--size);border-radius:50%;background:var(--particle);box-shadow:0 0 10px var(--particle);animation:particleBurst .95s cubic-bezier(.12,.7,.22,1) forwards}
+    .engine-variation {display:flex;gap:.55rem;align-items:flex-start;width:100%;text-align:left;padding:.55rem .65rem;border:1px solid rgba(100,116,139,.25);border-radius:.6rem;background:rgba(15,23,42,.58);transition:background .16s,border-color .16s}
+    .engine-variation:hover {background:rgba(30,41,59,.9);border-color:rgba(45,212,191,.5)}
+    .engine-variation.active {border-color:rgba(45,212,191,.65);background:rgba(13,148,136,.13)}
+    .review-progress {height:5px;background:#26333a;border-radius:99px;overflow:hidden}
+    .review-progress>span {display:block;height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#06b6d4,#5eead4);transition:width .2s}
+    @keyframes brilliantSquareGlow {from{filter:saturate(1);box-shadow:inset 0 0 0 999px rgba(139,92,246,.18),inset 0 0 0 1px rgba(103,232,249,.8),0 0 9px rgba(139,92,246,.45)}to{filter:saturate(1.7);box-shadow:inset 0 0 0 999px rgba(139,92,246,.3),inset 0 0 0 2px rgba(103,232,249,1),0 0 20px rgba(139,92,246,.9)}}
+    @keyframes brilliantPulse {0%{transform:scale(.72);opacity:.9}100%{transform:scale(1.14);opacity:0}}
+    @keyframes brilliantBadgeEntrance {0%{transform:scale(0) rotate(-45deg);opacity:0}68%{transform:scale(1.28) rotate(8deg);opacity:1}100%{transform:scale(1) rotate(0)}}
+    @keyframes brilliantAura {from{filter:brightness(1);box-shadow:0 0 0 2px rgba(139,92,246,.18),0 0 10px rgba(34,211,238,.65),0 0 20px rgba(139,92,246,.55)}to{filter:brightness(1.25);box-shadow:0 0 0 4px rgba(139,92,246,.28),0 0 17px rgba(34,211,238,1),0 0 34px rgba(139,92,246,.95)}}
+    @keyframes particleBurst {0%{transform:translate(0,0) scale(.3);opacity:0}15%{opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(0);opacity:0}}
+    @keyframes celebrationFade {0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+    @media(prefers-reduced-motion:reduce){.brilliant-square,.move-badge-on-board.brilliant-badge,.brilliant-square::after,.brilliant-particle,.brilliant-celebration{animation:none!important}}
     body {
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background-color: #070709;
@@ -423,10 +454,14 @@
               <i data-lucide="sparkles" class="w-3.5 h-3.5 text-red-400"></i>
               Revisión de Partida
             </span>
-            <button id="btn-review-game" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1">
+            <button id="btn-review-game" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-600 hover:bg-teal-500 text-white transition flex items-center gap-1">
               <i data-lucide="scan-search" class="w-3 h-3"></i>
-              <span>Auto-clasificar</span>
+              <span>Analizar con Stockfish</span>
             </button>
+          </div>
+          <div id="review-progress-wrap" class="hidden space-y-1.5">
+            <div class="flex justify-between text-[10px] text-zinc-400"><span id="review-progress-label">Preparando análisis Stockfish…</span><span id="review-progress-pct">0%</span></div>
+            <div class="review-progress"><span id="review-progress-bar"></span></div>
           </div>
           <div id="review-coach-card" class="hidden rounded-xl bg-[#16161c] border border-zinc-800 p-2.5 space-y-1">
             <div class="flex items-center justify-between gap-2">
@@ -437,6 +472,7 @@
               <span id="review-eval-pill" class="text-[11px] font-mono-code font-bold px-2 py-0.5 rounded bg-black text-white border border-zinc-700 shrink-0">0.00</span>
             </div>
             <p id="review-move-desc" class="text-[11px] text-zinc-300 leading-snug">—</p>
+            <p id="review-move-metrics" class="text-[10px] text-zinc-400 font-mono-code"></p>
           </div>
 
           <!-- Accuracy % & Improvement Coach Summary -->
@@ -537,13 +573,17 @@
           <span>Cargar otro motor UCI (.exe)</span>
         </button>
 
-        <div class="flex items-center justify-between gap-3 text-xs">
-          <label for="engine-depth" class="text-white font-medium">Profundidad UCI:</label>
-          <select id="engine-depth" class="rounded-lg bg-black border border-red-900/60 px-2.5 py-1 text-xs text-white focus:outline-none focus:border-red-500">
-            <option value="10">Profundidad 10 (Rápido)</option>
-            <option value="14" selected>Profundidad 14 (Equilibrado)</option>
-            <option value="18">Profundidad 18 (Profundo)</option>
-          </select>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <label class="space-y-1"><span class="block text-white font-medium">Profundidad</span>
+            <select id="engine-depth" class="w-full rounded-lg bg-black border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500">
+              <option value="10">10 · Rápido</option><option value="14" selected>14 · Equilibrado</option><option value="18">18 · Profundo</option>
+            </select>
+          </label>
+          <label class="space-y-1"><span class="block text-white font-medium">Variantes (MultiPV)</span>
+            <select id="engine-multipv" class="w-full rounded-lg bg-black border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500">
+              <option value="1">1 · Principal</option><option value="3" selected>3 · Comparar</option><option value="5">5 · Avanzado</option>
+            </select>
+          </label>
         </div>
 
         <div class="bg-black/80 border border-red-900/50 rounded-lg p-3 space-y-2.5">
@@ -558,6 +598,10 @@
           <div class="text-xs">
             <span class="text-zinc-400 block mb-1">Línea principal (PV):</span>
             <div id="engine-pv" class="font-mono-code text-[11px] bg-[#0d0d11] border border-zinc-800 rounded p-2 text-white min-h-[2.5rem] break-words">—</div>
+          </div>
+          <div id="engine-variations" class="space-y-1.5">
+            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Variantes candidatas</span>
+            <div class="text-[11px] text-zinc-500">Las líneas alternativas aparecerán aquí.</div>
           </div>
           <div class="flex items-center justify-between text-[11px] text-zinc-400 font-mono-code">
             <span id="engine-depth-live">Prof: 0</span>
@@ -1109,6 +1153,9 @@
       currentState: null,
       nativeMode: false,
       nativeReqSeq: 0,
+      pendingAnalysis: null,
+      workerSearching: false,
+      activeAnalysisKey: null,
       init() {
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
@@ -2253,6 +2300,7 @@
       if (nag === '!!') return 'brilliant';
       if (nag === '!') return 'great';
       if (nag === '★') return 'best';
+      if (nag === '✓') return 'good';
       if (nag === '👍') return 'excellent';
       if (nag === '📖') return 'book';
       if (nag === '?!' || nag === '!?') return 'inaccuracy';
@@ -2460,6 +2508,9 @@
       activeTab: 'notation',
       engineOn: true,
       engineDepth: 14,
+      engineMultiPV: 3,
+      isReviewing: false,
+      lastCelebratedMoveKey: '',
       lastEngineResult: null,
       autoplayTimer: null,
       openingAnimTimer: null,
