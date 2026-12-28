@@ -28,16 +28,38 @@ jobs:
       - name: Validar sintaxis de Python
         run: python -m py_compile app.py
 
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Generar recursos locales de la interfaz
+        shell: pwsh
+        run: |
+          npm init -y
+          npm install --no-audit --no-fund --save-dev tailwindcss@3.4.17 lucide@0.460.0
+          npx tailwindcss -i app.input.css -o app.css --minify
+          Copy-Item "node_modules/lucide/dist/umd/lucide.min.js" "lucide.min.js" -Force
+          if (-not (Test-Path "app.css")) { throw "No se generó app.css" }
+          if (-not (Test-Path "lucide.min.js")) { throw "No se generó lucide.min.js" }
+
       - name: Validar sintaxis de JavaScript
         shell: pwsh
         run: |
           $html = Get-Content -Path "chess_db_prototype.html" -Raw
+          if ($html -match "cdn.tailwindcss.com|unpkg.com/lucide|fonts.googleapis.com") { throw "La interfaz todavía depende de recursos CDN." }
           $scripts = [regex]::Matches($html, '(?is)<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>')
           if ($scripts.Count -eq 0) { throw "No se encontró el JavaScript incrustado." }
           $javascript = ($scripts | ForEach-Object { $_.Groups[1].Value }) -join "`n"
           Set-Content -Path "app-inline-check.js" -Value $javascript -Encoding utf8
           node --check "app-inline-check.js"
           Remove-Item "app-inline-check.js"
+
+      - name: Descargar instalador WebView2 de Microsoft
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "MicrosoftEdgeWebView2Setup.exe"
+          if (-not (Test-Path "MicrosoftEdgeWebView2Setup.exe")) { throw "No se descargó el instalador de WebView2." }
 
       - name: Descargar Stockfish 19 oficial para Windows
         shell: pwsh
@@ -58,6 +80,8 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed
           --name ChessDB_Studio
           --add-data "chess_db_prototype.html;."
+          --add-data "app.css;."
+          --add-data "lucide.min.js;."
           --add-binary "stockfish.exe;."
           app.py
 
