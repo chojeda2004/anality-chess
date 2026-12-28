@@ -564,10 +564,10 @@
             <p class="text-xs font-bold text-white flex items-center gap-1.5">
               <span>Stockfish 19 (NNUE)</span>
             </p>
-            <p id="engine-backend-status" class="text-[11px] text-zinc-400">Inicializando Stockfish 19 WASM...</p>
+            <p id="engine-backend-status" class="text-[11px] text-zinc-400">Stockfish pausado. Actívalo cuando quieras analizar.</p>
           </div>
-          <button id="btn-toggle-engine" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition">
-            Activo
+          <button id="btn-toggle-engine" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">
+            Pausado
           </button>
         </div>
         <button id="btn-load-native-engine" type="button" class="w-full py-1.5 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold border border-red-900/60 transition flex items-center justify-center gap-1.5">
@@ -578,12 +578,12 @@
         <div class="grid grid-cols-2 gap-2 text-xs">
           <label class="space-y-1"><span class="block text-white font-medium">Profundidad</span>
             <select id="engine-depth" class="w-full rounded-lg bg-black border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500">
-              <option value="10">10 · Rápido</option><option value="14" selected>14 · Equilibrado</option><option value="18">18 · Profundo</option>
+              <option value="10" selected>10 · Rápido</option><option value="14">14 · Equilibrado</option><option value="18">18 · Profundo</option>
             </select>
           </label>
           <label class="space-y-1"><span class="block text-white font-medium">Variantes (MultiPV)</span>
             <select id="engine-multipv" class="w-full rounded-lg bg-black border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-500">
-              <option value="1">1 · Principal</option><option value="3" selected>3 · Comparar</option><option value="5">5 · Avanzado</option>
+              <option value="1" selected>1 · Principal</option><option value="3">3 · Comparar</option><option value="5">5 · Avanzado</option>
             </select>
           </label>
         </div>
@@ -1160,9 +1160,28 @@
       workerSearching: false,
       activeAnalysisKey: null,
       queuedLiveAnalysis: null,
+      initFallbackTimer: null,
+      nativeStatusTimer: null,
+      nativeStatusBusy: false,
       init() {
-        if (window.pywebview && window.pywebview.api) { this.initNative(); return; }
-        window.addEventListener('pywebviewready', () => this.initNative());
+        const startNative = () => {
+          if (this.initFallbackTimer) clearTimeout(this.initFallbackTimer);
+          this.initFallbackTimer = null;
+          this.initNative();
+        };
+        if (window.pywebview && window.pywebview.api) { startNative(); return; }
+        window.addEventListener('pywebviewready', startNative, {once:true});
+
+        // En el ejecutable esperamos primero al puente nativo. Así no descargamos
+        // otro Stockfish WASM mientras la aplicación ya prepara el motor incluido.
+        this.initFallbackTimer = setTimeout(() => {
+          if (this.nativeMode) return;
+          if (window.pywebview && window.pywebview.api) { startNative(); return; }
+          this.initWasm();
+        }, 1500);
+      },
+      initWasm() {
+        if (this.nativeMode || this.worker) return;
         try {
           const code = `
             self.Module = { locateFile: function(path) { return "${SF19_BASE}" + path; } };
@@ -1173,7 +1192,7 @@
           this.worker.onmessage = (e) => this.handleMessage(typeof e.data === 'string' ? e.data : '');
           this.worker.onerror = () => this.markFailed();
           this.worker.postMessage('uci');
-          setTimeout(() => { if(!this.ready && !this.failed) this.markFailed(); }, 12000);
+          setTimeout(() => { if(!this.ready && !this.failed && !this.nativeMode) this.markFailed(); }, 12000);
         } catch(err) { this.markFailed(); }
       },
       markFailed() {
@@ -1252,14 +1271,39 @@
       async initNative() {
         if(this.nativeMode)return;
         this.nativeMode=true;
+        if(this.initFallbackTimer){clearTimeout(this.initFallbackTimer);this.initFallbackTimer=null;}
         if(this.worker){try{this.worker.terminate();}catch(e){}this.worker=null;}
-        try{
+        const el=document.getElementById('engine-backend-status');
+        if(el)el.textContent='Preparando Stockfish incluido…';
+        await this.refreshNativeStatus();
+        if(!this.ready && !this.nativeStatusTimer) {
+          this.nativeStatusTimer=setInterval(()=>this.refreshNativeStatus(),750);
+        }
+      },
+      async refreshNativeStatus() {
+        if(!this.nativeMode || this.nativeStatusBusy || !window.pywebview || !window.pywebview.api)return;
+        this.nativeStatusBusy=true;
+        try {
           const info=await window.pywebview.api.get_engine_info();
           this.ready=!!(info&&info.ready);
           const el=document.getElementById('engine-backend-status');
-          if(el)el.textContent=this.ready?`${info.engine_name||'Stockfish'} Nativo (.exe) listo`:'Carga un motor UCI (.exe) con el botón inferior';
-          renderEngine(getCurrentBoardState());
-        }catch(e){this.nativeMode=false;}
+          if(this.ready) {
+            if(el)el.textContent=(info.engine_name||'Stockfish')+' nativo listo · 1 hilo · 32 MB';
+            if(this.nativeStatusTimer){clearInterval(this.nativeStatusTimer);this.nativeStatusTimer=null;}
+            if(appState.engineOn)renderEngine(getCurrentBoardState());
+          } else if(info&&info.loading) {
+            if(el)el.textContent='Preparando Stockfish en segundo plano…';
+          } else {
+            if(el)el.textContent=(info&&info.error)?info.error:'Motor no disponible. Puedes cargar un motor UCI.';
+            if(this.nativeStatusTimer){clearInterval(this.nativeStatusTimer);this.nativeStatusTimer=null;}
+          }
+        } catch(e) {
+          const el=document.getElementById('engine-backend-status');
+          if(el)el.textContent='No se pudo conectar con Stockfish.';
+          if(this.nativeStatusTimer){clearInterval(this.nativeStatusTimer);this.nativeStatusTimer=null;}
+        } finally {
+          this.nativeStatusBusy=false;
+        }
       },
       async analyzePosition(state,depth=14,multipv=3) {
         multipv=Math.max(1,Math.min(5,parseInt(multipv,10)||1));
@@ -2633,9 +2677,9 @@
       searchQuery: '',
       resultFilter: 'all',
       activeTab: 'notation',
-      engineOn: true,
-      engineDepth: 14,
-      engineMultiPV: 3,
+      engineOn: false,
+      engineDepth: 10,
+      engineMultiPV: 1,
       isReviewing: false,
       lastCelebratedMoveKey: '',
       lastEngineResult: null,
@@ -3372,10 +3416,18 @@
         return;
       }
 
+      if (sfController.nativeMode && !sfController.ready) {
+        document.getElementById('engine-eval-badge').textContent = '—';
+        document.getElementById('engine-best-move').textContent = '—';
+        document.getElementById('engine-pv').textContent = 'Stockfish se está preparando. No se ejecutará un análisis alternativo.';
+        return;
+      }
       if (sfController.ready) {
         sfController.analyze(state, appState.engineDepth);
       } else {
-        const res = searchLocalFallback(state, 2);
+        // El fallback del navegador queda deliberadamente limitado y nunca se
+        // ejecuta dentro de PyWebView mientras el motor nativo está arrancando.
+        const res = searchLocalFallback(state, 1);
         updateEngineUI(res);
       }
     }
@@ -4212,8 +4264,9 @@
           if (res && res.ok) {
             sfController.nativeMode = true;
             sfController.ready = true;
-            document.getElementById('engine-backend-status').textContent = `${res.engine_name || 'Motor UCI'} Nativo (.exe) listo`;
-            showToast(`Motor cargado: ${res.engine_name || res.path}`);
+            if(sfController.nativeStatusTimer){clearInterval(sfController.nativeStatusTimer);sfController.nativeStatusTimer=null;}
+            document.getElementById('engine-backend-status').textContent = (res.engine_name || 'Motor UCI') + ' nativo listo · 1 hilo · 32 MB';
+            showToast('Motor cargado: ' + (res.engine_name || res.path));
             renderEngine(getCurrentBoardState());
           } else if (res && res.error) {
             showToast(res.error);
