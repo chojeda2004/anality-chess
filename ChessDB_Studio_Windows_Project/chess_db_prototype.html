@@ -4,11 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChessDB Studio — Stockfish 19 + Academia de Aperturas y Finales</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="app.css" />
+  <script src="lucide.min.js"></script>
   <style>
     :root {
       --sq-light: #e8ece5;
@@ -229,6 +226,60 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#070709] text-white">
+  <div id="app-boot-overlay" style="position:fixed;inset:0;z-index:99999;background:#070709;color:#f4f4f5;display:flex;align-items:center;justify-content:center;font-family:Segoe UI,Arial,sans-serif;padding:24px;">
+    <div style="max-width:520px;text-align:center;">
+      <div style="font-size:24px;font-weight:800;margin-bottom:12px;">ChessDB Studio</div>
+      <div id="app-boot-title" style="font-size:15px;color:#d4d4d8;">Iniciando la aplicación…</div>
+      <div id="app-boot-details" style="font-size:12px;color:#a1a1aa;margin-top:10px;">Cargando el tablero y la Academia.</div>
+      <div id="app-boot-spinner" style="width:24px;height:24px;border:3px solid #3f3f46;border-top-color:#ef4444;border-radius:50%;margin:20px auto;animation:chessBootSpin 1s linear infinite;"></div>
+    </div>
+  </div>
+  <style>@keyframes chessBootSpin{to{transform:rotate(360deg)}}</style>
+  <script>
+    function refreshIcons(options) {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons(options || {});
+        }
+      } catch (error) {
+        if (window.__chessShowBootError) window.__chessShowBootError(error.message || error, 'Iconos', 0, error.stack || '');
+      }
+    }
+
+    (function () {
+      window.__chessAppReady = false;
+      function showBootError(message, source, line, stack) {
+        const overlay = document.getElementById('app-boot-overlay');
+        if (!window.__chessAppReady && overlay) {
+          overlay.style.display = 'flex';
+          const title = document.getElementById('app-boot-title');
+          const details = document.getElementById('app-boot-details');
+          const spinner = document.getElementById('app-boot-spinner');
+          if (title) title.textContent = 'No se pudo iniciar la interfaz';
+          if (details) details.textContent = String(message || 'Error desconocido') + (source ? ' · ' + source : '') + (line ? ':' + line : '') + '. Los detalles se guardarán en el registro de ChessDB Studio.';
+          if (spinner) spinner.style.display = 'none';
+        }
+        try {
+          const api = window.pywebview && window.pywebview.api;
+          if (api && api.report_frontend_error) {
+            Promise.resolve(api.report_frontend_error(String(message || ''), String(source || ''), Number(line || 0), 0, String(stack || ''))).catch(function(){});
+          }
+        } catch (_) {}
+      }
+      window.addEventListener('error', function (event) {
+        if (event.target && event.target !== window) return;
+        showBootError(event.message || 'Error de JavaScript', event.filename || '', event.lineno || 0, event.error && event.error.stack || '');
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        const reason = event.reason;
+        showBootError(reason && (reason.stack || reason.message) || String(reason || 'Promesa rechazada'), 'Promise', 0, reason && reason.stack || '');
+      });
+      window.__chessShowBootError = showBootError;
+      window.setTimeout(function () {
+        if (!window.__chessAppReady) showBootError('La interfaz tardó demasiado en responder.', '', 0, '');
+      }, 25000);
+    })();
+  </script>
   <!-- Top Navbar -->
   <header class="border-b border-red-900/50 bg-[#0d0d11]/95 backdrop-blur sticky top-0 z-30">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
@@ -1164,21 +1215,27 @@
       nativeStatusTimer: null,
       nativeStatusBusy: false,
       init() {
+        const isDesktopPackage = location.protocol === 'file:' || !!window.pywebview;
         const startNative = () => {
           if (this.initFallbackTimer) clearTimeout(this.initFallbackTimer);
           this.initFallbackTimer = null;
           this.initNative();
         };
-        if (window.pywebview && window.pywebview.api) { startNative(); return; }
+        if (window.pywebview && window.pywebview.api) {
+          startNative();
+          return;
+        }
         window.addEventListener('pywebviewready', startNative, {once:true});
-
-        // En el ejecutable esperamos primero al puente nativo. Así no descargamos
-        // otro Stockfish WASM mientras la aplicación ya prepara el motor incluido.
-        this.initFallbackTimer = setTimeout(() => {
-          if (this.nativeMode) return;
-          if (window.pywebview && window.pywebview.api) { startNative(); return; }
-          this.initWasm();
-        }, 1500);
+        if (isDesktopPackage) {
+          setTimeout(() => {
+            if (!this.nativeMode) {
+              const el = document.getElementById('engine-backend-status');
+              if (el) el.textContent = 'El puente de Windows no respondió. Stockfish queda desactivado para proteger la interfaz.';
+            }
+          }, 15000);
+          return;
+        }
+        this.initWasm();
       },
       initWasm() {
         if (this.nativeMode || this.worker) return;
@@ -2504,7 +2561,7 @@
       button.disabled = true;
       button.classList.add('opacity-60');
       button.innerHTML = '<i data-lucide="loader-circle" class="w-3 h-3 animate-spin"></i><span>Analizando…</span>';
-      lucide.createIcons({nodes:[button]});
+      refreshIcons({nodes:[button]});
 
       const states = [parseFEN(game.startFen || START_FEN)];
       for (const move of game.moves) states.push(parseFEN(move.fenAfter));
@@ -2609,7 +2666,7 @@
         button.disabled = false;
         button.classList.remove('opacity-60');
         button.innerHTML = oldButtonHtml;
-        lucide.createIcons({nodes:[button]});
+        refreshIcons({nodes:[button]});
         renderAll();
       }
     }
@@ -2778,6 +2835,12 @@
       });
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
       document.getElementById('panel-' + tabName).classList.remove('hidden');
+      if (tabName === 'reference') {
+        requestAnimationFrame(() => {
+          try { renderReferenceTree(getCurrentBoardState()); }
+          catch (error) { window.__chessShowBootError && window.__chessShowBootError(error.message || error, 'Libro', 0, error.stack || ''); }
+        });
+      }
     }
 
     function setAppMode(mode) {
@@ -2871,7 +2934,8 @@
         return;
       }
 
-      list.innerHTML = filtered.map(g => {
+      const visibleGames = filtered.slice(0, 200);
+      list.innerHTML = visibleGames.map(g => {
         const active = g.id === appState.activeGameId;
         return `
           <div data-game-id="${g.id}" class="game-row group px-3 py-2.5 cursor-pointer transition ${active ? 'bg-red-600/20 border-l-2 border-l-red-500' : 'hover:bg-zinc-900 border-l-2 border-l-transparent'}">
@@ -2893,9 +2957,11 @@
             </div>
           </div>
         `;
-      }).join('');
+      }).join('') + (filtered.length > visibleGames.length
+        ? `<div class="p-3 text-center text-[11px] text-zinc-500 border-t border-zinc-800">Mostrando 200 de ${filtered.length} partidas. Usa el buscador para localizar otras.</div>`
+        : '');
 
-      lucide.createIcons({ nodes: [list] });
+      refreshIcons({ nodes: [list] });
 
       list.querySelectorAll('.game-row').forEach(row => {
         row.addEventListener('click', (e) => {
@@ -2966,7 +3032,7 @@
         `;
       }).join('');
 
-      lucide.createIcons({ nodes: [list] });
+      refreshIcons({ nodes: [list] });
 
       list.querySelectorAll('.lesson-row').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3194,6 +3260,16 @@
     function renderNotation(state) {
       const isAc = appState.appMode === 'academy';
       const activeGame = getActiveGame();
+      if (!isAc && activeGame && activeGame.analysisSource !== 'Stockfish' && !activeGame._legacyReviewCleaned) {
+        activeGame.report = null;
+        activeGame.analyzed = false;
+        activeGame.moves.forEach(m => {
+          if (!m.badgeManual && !m.nag) {
+            delete m.badge; delete m.cpl; delete m.evalCp; delete m.reviewText;
+          }
+        });
+        activeGame._legacyReviewCleaned = true;
+      }
       const moves = isAc ? appState.lessonMoves : activeGame.moves;
       const curPly = isAc ? appState.lessonStep : appState.ply;
       const container = document.getElementById('move-list');
@@ -3564,14 +3640,21 @@
 
     function renderAll() {
       const state = getCurrentBoardState();
+      if (appState.appMode === 'academy') {
+        renderAcademyList();
+        renderHeader(state);
+        renderBoard(state);
+        renderEngine(state);
+        renderCoach();
+        return;
+      }
       renderDatabase();
-      renderAcademyList();
       renderHeader(state);
       renderBoard(state);
       renderNotation(state);
       renderEngine(state);
-      renderReferenceTree(state);
       renderCoach();
+      if (appState.activeTab === 'reference') renderReferenceTree(state);
     }
 
     // =========================================================================
@@ -3848,7 +3931,7 @@
       if (appState.autoplayTimer) { clearInterval(appState.autoplayTimer); appState.autoplayTimer = null; }
       document.getElementById('label-autoplay').textContent = 'Auto';
       document.getElementById('icon-autoplay').setAttribute('data-lucide', 'play');
-      lucide.createIcons({ nodes: [document.getElementById('btn-autoplay')] });
+      refreshIcons({ nodes: [document.getElementById('btn-autoplay')] });
     }
 
     function stopOpeningAnimation() {
@@ -3861,7 +3944,7 @@
       if (lbl) lbl.textContent = 'Ver Animación';
       if (icon) {
         icon.setAttribute('data-lucide', 'clapperboard');
-        lucide.createIcons({ nodes: [document.getElementById('btn-animate-opening')] });
+        refreshIcons({ nodes: [document.getElementById('btn-animate-opening')] });
       }
     }
 
@@ -3883,7 +3966,7 @@
       document.getElementById('opening-anim-status').textContent = 'Iniciando animación...';
       document.getElementById('label-animate-opening').textContent = 'Detener';
       document.getElementById('icon-animate-opening').setAttribute('data-lucide', 'square');
-      lucide.createIcons({ nodes: [document.getElementById('btn-animate-opening')] });
+      refreshIcons({ nodes: [document.getElementById('btn-animate-opening')] });
       renderAll();
 
       appState.openingAnimTimer = setInterval(() => {
@@ -3918,7 +4001,7 @@
       }
       document.getElementById('label-autoplay').textContent = 'Pausa';
       document.getElementById('icon-autoplay').setAttribute('data-lucide', 'pause');
-      lucide.createIcons({ nodes: [document.getElementById('btn-autoplay')] });
+      refreshIcons({ nodes: [document.getElementById('btn-autoplay')] });
 
       appState.autoplayTimer = setInterval(() => {
         if (appState.appMode === 'academy') {
@@ -4072,7 +4155,7 @@
     document.getElementById('btn-sound').addEventListener('click', () => {
       soundEnabled = !soundEnabled;
       document.getElementById('icon-sound').setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
-      lucide.createIcons({ nodes: [document.getElementById('btn-sound')] });
+      refreshIcons({ nodes: [document.getElementById('btn-sound')] });
       showToast(soundEnabled ? 'Sonido activado.' : 'Sonido silenciado.');
     });
 
@@ -4226,7 +4309,7 @@
       document.getElementById('improvement-coach-details').classList.toggle('hidden', !appState.adviceOpen);
       const icon = document.getElementById('icon-toggle-advice');
       icon.setAttribute('data-lucide', appState.adviceOpen ? 'chevron-up' : 'chevron-down');
-      lucide.createIcons({ nodes: [document.getElementById('btn-toggle-advice')] });
+      refreshIcons({ nodes: [document.getElementById('btn-toggle-advice')] });
     });
 
     document.getElementById('btn-advice-white').addEventListener('click', () => {
@@ -4283,22 +4366,18 @@
     });
 
     window.addEventListener('load', () => {
-      lucide.createIcons();
-      appState.games.forEach(g => {
-        if (g.analysisSource !== 'Stockfish') {
-          g.report = null;
-          g.analyzed = false;
-          g.moves.forEach(m => {
-            if (!m.badgeManual && !m.nag) {
-              delete m.badge; delete m.cpl; delete m.evalCp; delete m.reviewText;
-            }
-          });
-        }
-      });
-      appState.lessonMoves = buildLessonMoves(getActiveLesson());
-      sfController.init();
-      // Open directly in Academy Theory mode so the user sees Openings/Endings + Red/Black UI right away, while DB is 1 click away
-      setAppMode('academy');
+      try {
+        refreshIcons();
+        appState.lessonMoves = buildLessonMoves(getActiveLesson());
+        sfController.init();
+        setAppMode('academy');
+        window.__chessAppReady = true;
+        const overlay = document.getElementById('app-boot-overlay');
+        if (overlay) overlay.style.display = 'none';
+      } catch (error) {
+        if (window.__chessShowBootError) window.__chessShowBootError(error.message || error, 'Inicio de ChessDB Studio', 0, error.stack || '');
+        else throw error;
+      }
     });
   </script>
 </body>
