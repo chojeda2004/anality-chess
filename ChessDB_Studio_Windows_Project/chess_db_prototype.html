@@ -1193,8 +1193,8 @@
             return;
           }
           if(!req.waitingForStop && line.startsWith('info ') && line.includes(' pv ')) {
-            const dm=line.match(/\\bdepth (\\d+)/), nm=line.match(/\\bnodes (\\d+)/), tm=line.match(/\\btime (\\d+)/);
-            const mm=line.match(/\\bmultipv (\\d+)/), cp=line.match(/\\bscore cp (-?\\d+)/), mt=line.match(/\\bscore mate (-?\\d+)/), pv=line.match(/\\bpv (.+)$/);
+            const dm=line.match(/\bdepth (\d+)/), nm=line.match(/\bnodes (\d+)/), tm=line.match(/\btime (\d+)/);
+            const mm=line.match(/\bmultipv (\d+)/), cp=line.match(/\bscore cp (-?\d+)/), mt=line.match(/\bscore mate (-?\d+)/), pv=line.match(/\bpv (.+)$/);
             if(pv) {
               const index=mm?parseInt(mm[1],10):1;
               const prev=req.variations[index];
@@ -1202,14 +1202,14 @@
               if(!prev || depth>=prev.depth) req.variations[index]={
                 multipv:index,depth,nodes:nm?parseInt(nm[1],10):0,time_ms:tm?parseInt(tm[1],10):0,
                 score_cp:cp?parseInt(cp[1],10):null,mate_in:mt?parseInt(mt[1],10):null,
-                pv:pv[1].trim().split(/\\s+/)
+                pv:pv[1].trim().split(/\s+/)
               };
             }
             return;
           }
           if(!req.waitingForStop && line.startsWith('bestmove ')) {
             this.workerSearching=false;
-            const parts=line.split(/\\s+/), bestmove=parts[1]||null;
+            const parts=line.split(/\s+/), bestmove=parts[1]||null;
             const variations=Object.values(req.variations).sort((a,b)=>a.multipv-b.multipv);
             this.pendingAnalysis=null;
             req.resolve({bestmove,variations,depth:variations[0]?.depth||req.depth,nodes:variations[0]?.nodes||0,time_ms:variations[0]?.time_ms||0});
