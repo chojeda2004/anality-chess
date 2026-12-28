@@ -477,6 +477,7 @@
 
           <!-- Accuracy % & Improvement Coach Summary -->
           <div id="accuracy-report-box" class="rounded-xl bg-[#0e0e13] border border-red-900/50 p-2.5 space-y-2">
+            <div class="flex items-center justify-between"><span class="text-[9px] uppercase tracking-wider text-zinc-500 font-bold">Precisión estimada</span><span id="accuracy-method" class="text-[9px] text-zinc-500">Requiere revisión Stockfish</span></div>
             <div class="grid grid-cols-2 gap-2">
               <div class="bg-black/80 rounded-lg p-2 border border-zinc-800">
                 <div class="flex items-center justify-between gap-1">
@@ -3321,6 +3322,9 @@
             ['brilliant', sideRep.counts.brilliant],
             ['great', sideRep.counts.great],
             ['best', sideRep.counts.best],
+            ['excellent', sideRep.counts.excellent],
+            ['good', sideRep.counts.good],
+            ['missedWin', sideRep.counts.missedWin],
             ['book', sideRep.counts.book],
             ['inaccuracy', sideRep.counts.inaccuracy],
             ['mistake', sideRep.counts.mistake],
@@ -3430,6 +3434,29 @@
       document.getElementById('engine-eval-badge').textContent = evalText;
       document.getElementById('engine-best-move').textContent = res.bestSan || '—';
       document.getElementById('engine-pv').textContent = res.pv && res.pv.length ? res.pv.join(' ') : 'Partida terminada';
+      const variationBox = document.getElementById('engine-variations');
+      if (variationBox) {
+        const variations = res.variations || [];
+        variationBox.innerHTML = '<span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Variantes candidatas</span>' +
+          (variations.length ? variations.map((v, i) => {
+            const score = v.mate_in !== null && v.mate_in !== undefined
+              ? (v.mate_in > 0 ? '+M' : '-M') + Math.abs(v.mate_in)
+              : ((Number(v.score_cp)||0) / 100).toFixed(2);
+            return '<button type="button" class="engine-variation ' + (i===0 ? 'active' : '') + '" data-variation="' + i + '">' +
+              '<span class="text-[10px] text-teal-300 font-bold shrink-0">#' + (i+1) + '</span>' +
+              '<span class="text-[10px] font-mono-code text-zinc-400 shrink-0">' + score + '</span>' +
+              '<span class="text-[11px] text-white leading-snug">' + escapeHtml((v.san||[]).join(' ') || '—') + '</span></button>';
+          }).join('') : '<div class="text-[11px] text-zinc-500">No hay variantes disponibles.</div>');
+        variationBox.querySelectorAll('[data-variation]').forEach(button => {
+          button.addEventListener('click', () => {
+            const index = parseInt(button.dataset.variation, 10);
+            const choice = variations[index];
+            if (!choice || !choice.firstMove) return;
+            variationBox.querySelectorAll('.engine-variation').forEach(el => el.classList.toggle('active', el === button));
+            renderArrow(choice.firstMove, 'rgba(45,212,191,.9)');
+          });
+        });
+      }
       document.getElementById('engine-depth-live').textContent = `Prof: ${res.depth || 0}`;
       document.getElementById('engine-nodes').textContent = `Nodos: ${(res.nodes || 0).toLocaleString('es-ES')}`;
       document.getElementById('engine-time').textContent = `Tiempo: ${res.ms || 0} ms`;
@@ -3458,6 +3485,11 @@
       document.getElementById('material-summary').textContent =
         diff === 0 ? 'Material igualado (0)' : diff > 0 ? `Ventaja material de Blancas (+${diff})` : `Ventaja material de Negras (${diff})`;
 
+      if (appState.isReviewing) {
+        document.getElementById('engine-best-move').textContent = 'Revisando partida…';
+        document.getElementById('engine-pv').textContent = 'Stockfish está evaluando las posiciones de la partida.';
+        return;
+      }
       if (!appState.engineOn) {
         sfController.stop();
         appState.lastEngineResult = null;
@@ -4141,7 +4173,7 @@
     document.getElementById('btn-animate-opening').addEventListener('click', startOpeningAnimation);
     document.getElementById('btn-practice-now').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-start-practice-after-anim').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
-    document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('btn-review-game').addEventListener('click', () => analyzeGameWithStockfish(getActiveGame(), true));
 
     document.querySelectorAll('.nag-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -4150,6 +4182,7 @@
           const mv = g.moves[appState.ply - 1];
           mv.nag = btn.dataset.nag;
           mv.badge = btn.dataset.badge || null;
+          mv.badgeManual = !!mv.badge;
           mv.reviewText = mv.badge && MOVE_BADGES[mv.badge] ? `${mv.san} — ${MOVE_BADGES[mv.badge].desc}` : '';
           saveGamesToStorage();
           renderAll();
@@ -4169,6 +4202,10 @@
 
     document.getElementById('engine-depth').addEventListener('change', (e) => {
       appState.engineDepth = parseInt(e.target.value, 10);
+      renderEngine(getCurrentBoardState());
+    });
+    document.getElementById('engine-multipv').addEventListener('change', (e) => {
+      appState.engineMultiPV = Math.max(1, Math.min(5, parseInt(e.target.value, 10) || 1));
       renderEngine(getCurrentBoardState());
     });
 
@@ -4210,7 +4247,7 @@
           if (customW) g.white = customW;
           if (customB) g.black = customB;
         }
-        classifyGameMoves(g, false);
+        // El análisis real se ejecuta al pulsar «Analizar con Stockfish».
       });
       appState.games = [...parsed, ...appState.games];
       appState.activeGameId = parsed[0].id;
@@ -4319,7 +4356,17 @@
 
     window.addEventListener('load', () => {
       lucide.createIcons();
-      appState.games.forEach(g => { if (!g.report) classifyGameMoves(g, false); });
+      appState.games.forEach(g => {
+        if (g.analysisSource !== 'Stockfish') {
+          g.report = null;
+          g.analyzed = false;
+          g.moves.forEach(m => {
+            if (!m.badgeManual && !m.nag) {
+              delete m.badge; delete m.cpl; delete m.evalCp; delete m.reviewText;
+            }
+          });
+        }
+      });
       appState.lessonMoves = buildLessonMoves(getActiveLesson());
       sfController.init();
       // Open directly in Academy Theory mode so the user sees Openings/Endings + Red/Black UI right away, while DB is 1 click away
