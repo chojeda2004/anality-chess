@@ -32,7 +32,7 @@ jobs:
         shell: pwsh
         run: |
           $html = Get-Content -Path "chess_db_prototype.html" -Raw
-          $scripts = [regex]::Matches($html, '(?is)<script(?![^>]*\\bsrc\\s*=)[^>]*>(.*?)</script>')
+          $scripts = [regex]::Matches($html, '(?is)<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>')
           if ($scripts.Count -eq 0) { throw "No se encontró el JavaScript incrustado." }
           $javascript = ($scripts | ForEach-Object { $_.Groups[1].Value }) -join "`n"
           Set-Content -Path "app-inline-check.js" -Value $javascript -Encoding utf8
