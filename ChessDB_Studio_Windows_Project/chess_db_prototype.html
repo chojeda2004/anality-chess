@@ -1291,7 +1291,7 @@
               if (this.reviewRequest !== request) return;
               this.reviewRequest = null;
               reject(new Error('Stockfish superó el tiempo de espera. Reduce la profundidad o vuelve a intentarlo.'));
-            }, 45000);
+            }, 90000);
             this.reviewRequest = request;
             try {
               this.worker.postMessage('stop');
@@ -2425,10 +2425,16 @@
           continue;
         }
         if (i < firstAnalyzedPly) {
-          m.badge = 'book';
+          const openingAnnotation = nagToBadgeKey(m.nag);
+          if (openingAnnotation) {
+            m.badge = openingAnnotation;
+            m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[openingAnnotation].desc}`;
+          } else {
+            m.badge = 'book';
+            m.reviewText = `${m.san} es movimiento de libro (tramo inicial de apertura).`;
+          }
           m.expectedPointsLost = 0;
           m.cpl = 0;
-          m.reviewText = `${m.san} es movimiento de libro (tramo inicial de apertura).`;
           st = nextSt;
           continue;
         }
@@ -4082,7 +4088,7 @@
           status.textContent = info.message || 'Analizando...';
           percent.textContent = pct + '%';
           fill.style.width = pct + '%';
-        }, 14);
+        }, appState.engineDepth || 14);
         renderAll();
         showToast(`Revisión Stockfish completada: Blancas ${game.report.w.accuracy}% • Negras ${game.report.b.accuracy}%`);
       } catch (error) {
