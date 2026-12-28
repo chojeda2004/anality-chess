@@ -2,7 +2,7 @@ name: Build ChessDB Studio EXE (Windows + Stockfish 19)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, feat/stockfish-review-overhaul ]
   workflow_dispatch:
 
 jobs:
@@ -24,6 +24,20 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Validar sintaxis de Python
+        run: python -m py_compile app.py
+
+      - name: Validar sintaxis de JavaScript
+        shell: pwsh
+        run: |
+          $html = Get-Content -Path "chess_db_prototype.html" -Raw
+          $scripts = [regex]::Matches($html, '(?is)<script(?![^>]*\\bsrc\\s*=)[^>]*>(.*?)</script>')
+          if ($scripts.Count -eq 0) { throw "No se encontró el JavaScript incrustado." }
+          $javascript = ($scripts | ForEach-Object { $_.Groups[1].Value }) -join "`n"
+          Set-Content -Path "app-inline-check.js" -Value $javascript -Encoding utf8
+          node --check "app-inline-check.js"
+          Remove-Item "app-inline-check.js"
 
       - name: Descargar Stockfish 19 oficial para Windows
         shell: pwsh
