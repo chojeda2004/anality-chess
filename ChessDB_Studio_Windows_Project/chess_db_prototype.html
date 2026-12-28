@@ -540,6 +540,7 @@
               <button type="button" data-nag="!!" data-badge="brilliant" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#1bada6]/20 hover:bg-[#1bada6] text-[#2dd4bf] hover:text-white border border-[#1bada6]/50 transition" title="Brillante">!!</button>
               <button type="button" data-nag="!" data-badge="great" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#5c8bb0]/20 hover:bg-[#5c8bb0] text-sky-300 hover:text-white border border-[#5c8bb0]/50 transition" title="Gran jugada">!</button>
               <button type="button" data-nag="★" data-badge="best" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#81b64c]/20 hover:bg-[#81b64c] text-lime-300 hover:text-white border border-[#81b64c]/50 transition" title="Mejor jugada">★</button>
+              <button type="button" data-nag="✓" data-badge="good" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-white border border-sky-500/50 transition" title="Buena jugada">✓</button>
               <button type="button" data-nag="👍" data-badge="excellent" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#96bc4b]/20 hover:bg-[#96bc4b] text-green-300 hover:text-white border border-[#96bc4b]/50 transition" title="Excelente">👍</button>
               <button type="button" data-nag="📖" data-badge="book" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#a88865]/20 hover:bg-[#a88865] text-amber-200 hover:text-white border border-[#a88865]/50 transition" title="Movimiento de libro">📖</button>
               <button type="button" data-nag="?!" data-badge="inaccuracy" class="nag-btn px-1.5 py-0.5 rounded text-[11px] font-bold bg-[#f0c15c]/20 hover:bg-[#f0c15c] text-yellow-300 hover:text-black border border-[#f0c15c]/50 transition" title="Imprecisión">?!</button>
@@ -2481,11 +2482,12 @@
           const best = candidates[0] || beforeResult;
           const second = candidates[1] || null;
           const bestCp = reviewScoreCp(best);
+          const isCheckmateMove = move.san.endsWith('#');
           const playedCp = -reviewScoreCp((afterResult.variations || [])[0] || afterResult);
-          const cpLoss = Math.max(0, bestCp - playedCp);
+          const cpLoss = isCheckmateMove ? 0 : Math.max(0, bestCp - playedCp);
           const bestExpectation = expectedPointsFromCp(bestCp);
           const playedExpectation = expectedPointsFromCp(playedCp);
-          const expectedLoss = Math.max(0, bestExpectation - playedExpectation);
+          const expectedLoss = isCheckmateMove ? 0 : Math.max(0, bestExpectation - playedExpectation);
           const uniqueBest = second ? bestCp - reviewScoreCp(second) >= 90 : false;
 
           const movingPiece = before.board[move.fromR][move.fromC];
@@ -2505,7 +2507,7 @@
             badge = 'checkmate'; reason = 'La jugada da jaque mate.';
           } else if (move.badgeManual === true && move.badge && MOVE_BADGES[move.badge]) {
             badge = move.badge; reason = 'Anotación manual conservada.';
-          } else if (matchesOpeningBook(game, i)) {
+          } else if ((!game.startFen || game.startFen === START_FEN) && matchesOpeningBook(game, i)) {
             badge = 'book'; reason = 'La secuencia coincide con una línea de apertura de la biblioteca local.';
           } else if (sacrifice) {
             badge = 'brilliant'; reason = 'Sacrificio táctico justificado: la evaluación posterior mantiene la posición.';
@@ -2565,137 +2567,7 @@
       }
     }
 
-    function classifyGameMoves(game, showFeedback = false) {
-      if (!game || !game.moves.length) return;
-      let st = parseFEN(game.startFen || START_FEN);
-      for (let i = 0; i < game.moves.length; i++) {
-        const m = game.moves[i];
-        const nextSt = parseFEN(m.fenAfter);
-        const moverColor = st.turn;
-        const beforeScore = evaluateBoard(st);
-        const afterScore = evaluateBoard(nextSt);
-        const evalCp = Math.round(afterScore);
-        m.evalCp = evalCp;
-
-        // 1. Checkmate overrides all
-        if (m.san.endsWith('#')) {
-          m.badge = 'checkmate';
-          m.reviewText = `¡${m.san} es jaque mate! Fin de la partida.`;
-          st = nextSt;
-          continue;
-        }
-        // 2. Respect explicit manual badge/NAG if set
-        const explicit = nagToBadgeKey(m.nag);
-        if (explicit) {
-          m.badge = explicit;
-          m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[explicit].desc}`;
-          st = nextSt;
-          continue;
-        }
-        // 3. First 6 plies from standard start -> Book Move
-        if (i < 6 && (!game.startFen || game.startFen === START_FEN)) {
-          m.badge = 'book';
-          m.reviewText = `${m.san} es movimiento de libro (teoría estándar de apertura).`;
-          st = nextSt;
-          continue;
-        }
-        // 4. Evaluate tactical delta from mover's perspective
-        const bestRes = searchLocalFallback(st, 1);
-        const bestScore = bestRes.score;
-        const loss = Math.max(0, moverColor === 'w' ? (bestScore - afterScore) : (afterScore - bestScore));
-        m.cpl = Math.round(loss);
-        if (loss <= 15) {
-          m.badge = 'best';
-          m.reviewText = `${m.san} es la mejor jugada de la posición.`;
-        } else if (loss <= 45) {
-          m.badge = 'excellent';
-          m.reviewText = `${m.san} es una jugada excelente que mantiene la armonía.`;
-        } else if (loss <= 100) {
-          m.badge = 'inaccuracy';
-          m.reviewText = `${m.san} es una imprecisión; ${bestRes.bestSan || 'otra línea'} era más precisa.`;
-        } else if (loss <= 220) {
-          m.badge = 'mistake';
-          m.reviewText = `${m.san} es un error que cede iniciativa (${bestRes.bestSan || 'otra opción'} era mejor).`;
-        } else {
-          m.badge = 'blunder';
-          m.reviewText = `${m.san} es un error grave que compromete la partida.`;
-        }
-        st = nextSt;
-      }
-      // Compute Accuracy % (Chess.com-style exponential curve on avg centipawn loss) + Phase Diagnostics
-      const buildPlayerReport = (color) => {
-        const pMoves = [];
-        let cplSum = 0;
-        const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
-        const phaseErrs = { opening: [], middlegame: [], endgame: [] };
-        for (let i = 0; i < game.moves.length; i++) {
-          const isWhite = i % 2 === 0;
-          if ((color === 'w') !== isWhite) continue;
-          const mv = game.moves[i];
-          const b = mv.badge || 'excellent';
-          if (counts[b] !== undefined) counts[b]++;
-          const cpl = mv.cpl !== undefined ? mv.cpl : (b === 'blunder' ? 260 : b === 'mistake' ? 130 : b === 'inaccuracy' ? 60 : b === 'excellent' ? 15 : 0);
-          cplSum += cpl;
-          pMoves.push(mv);
-          if (b === 'blunder' || b === 'mistake' || b === 'inaccuracy') {
-            const moveNum = Math.floor(i / 2) + 1;
-            const label = `${moveNum}${isWhite ? '.' : '...'}${mv.san}`;
-            if (moveNum <= 10) phaseErrs.opening.push({ label, b });
-            else if (moveNum <= 25) phaseErrs.middlegame.push({ label, b });
-            else phaseErrs.endgame.push({ label, b });
-          }
-        }
-        const avgCpl = pMoves.length ? cplSum / pMoves.length : 0;
-        const rawAcc = pMoves.length ? (103.1668 * Math.exp(-0.04354 * (avgCpl / 3.2)) - 3.1669) : 100;
-        const accuracy = Math.max(12, Math.min(99.8, Math.round(rawAcc * 10) / 10));
-
-        // Build concrete Weakness + How to Improve plan
-        let weakness = '';
-        let plan = '';
-        let recLessonId = color === 'w' ? 'op_london' : 'op_carokann';
-        let recCat = 'openings';
-
-        if (counts.blunder > 0) {
-          const worstPhase = phaseErrs.opening.length >= phaseErrs.middlegame.length && phaseErrs.opening.length >= phaseErrs.endgame.length
-            ? 'la apertura' : (phaseErrs.endgame.length > phaseErrs.middlegame.length ? 'el final' : 'el medio juego');
-          const examples = [...phaseErrs.opening, ...phaseErrs.middlegame, ...phaseErrs.endgame].filter(x => x.b === 'blunder').slice(0, 3).map(x => x.label).join(', ');
-          weakness = `Cometiste ${counts.blunder} ${counts.blunder === 1 ? 'error grave' : 'errores graves'} (${examples || 'jugadas críticas'}), concentrados en ${worstPhase}.`;
-          plan = worstPhase === 'la apertura'
-            ? 'Antes de atacar, prioriza desarrollar piezas menores, controlar el centro y enrocar. Practica las variantes paso a paso en la Academia.'
-            : worstPhase === 'el final'
-            ? 'En finales cada tiempo cuenta: activa tu rey primero y aplica la regla de oposición y torres activas. Repasa los finales clave en la Academia.'
-            : 'Antes de soltar una pieza, haz el chequeo táctico de 3 pasos: ¿qué amenaza mi rival?, ¿dejo alguna pieza sin defensa?, ¿hay jaques o capturas forzadas?';
-          if (worstPhase === 'el final') { recLessonId = 'end_opposition'; recCat = 'endgames'; }
-        } else if (counts.mistake > 0) {
-          const ex = [...phaseErrs.opening, ...phaseErrs.middlegame, ...phaseErrs.endgame].filter(x => x.b === 'mistake').slice(0, 3).map(x => x.label).join(', ');
-          weakness = `Hubo ${counts.mistake} ${counts.mistake === 1 ? 'error' : 'errores'} posicionales/tácticos (${ex}) que cedieron iniciativa.`;
-          plan = 'Evita jugadas pasivas: compara siempre 2 candidatas con la barra de Stockfish 19 y verifica si puedes mejorar tu pieza menos activa.';
-        } else if (counts.inaccuracy > 0) {
-          weakness = `Partida muy sólida (${accuracy}%), con solo ${counts.inaccuracy} ${counts.inaccuracy === 1 ? 'imprecisión menor' : 'imprecisiones menores'}.`;
-          plan = 'Para subir al siguiente nivel, revisa las imprecisiones con Stockfish 19 a profundidad 18 y estudia los planes típicos de tu apertura en la Academia.';
-        } else {
-          weakness = `¡Excelente partida (${accuracy}% de precisión)! Sin errores graves ni imprecisiones notables.`;
-          plan = 'Sigue afinando tu repertorio probando el modo Práctica Activa en nuevas variantes de la Academia o analizando finales de torres (Lucena y Philidor).';
-          recLessonId = 'end_lucena'; recCat = 'endgames';
-        }
-
-        return { accuracy, counts, weakness, plan, recLessonId, recCat };
-      };
-
-      game.analyzed = true;
-      game.analyzedAt = new Date().toLocaleDateString('es-ES');
-      game.report = {
-        w: buildPlayerReport('w'),
-        b: buildPlayerReport('b')
-      };
-
-      saveGamesToStorage();
-
-      if (showFeedback) {
-        renderAll();
-        showToast(`Análisis guardado: Blancas ${game.report.w.accuracy}% • Negras ${game.report.b.accuracy}%`);
-      }
-    }
+    // La clasificación automática de calidad se realiza exclusivamente en analyzeGameWithStockfish().
 
     const STORAGE_KEY_GAMES = 'chessdb_studio_saved_games_v1';
 
@@ -3170,7 +3042,7 @@
 
           // Custom Chess.com tint on destination square when a badge is active
           let inlineStyle = '';
-          if (isDest && destBadgeKey && MOVE_BADGES[destBadgeKey]) {
+          if (isDest && destBadgeKey && MOVE_BADGES[destBadgeKey] && destBadgeKey !== 'brilliant') {
             inlineStyle = `style="box-shadow: inset 0 0 0 999px ${MOVE_BADGES[destBadgeKey].sqTint};"`;
           }
           if (isDest && destBadgeKey === 'brilliant') classes.push('brilliant-square');
