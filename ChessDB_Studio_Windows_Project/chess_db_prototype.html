@@ -1154,153 +1154,163 @@
       nativeMode: false,
       nativeReqSeq: 0,
       pendingAnalysis: null,
+      analysisQueue: [],
       workerSearching: false,
       activeAnalysisKey: null,
+      queuedLiveAnalysis: null,
       init() {
-        if (window.pywebview && window.pywebview.api) {
-          this.initNative();
-          return;
-        }
+        if (window.pywebview && window.pywebview.api) { this.initNative(); return; }
         window.addEventListener('pywebviewready', () => this.initNative());
         try {
           const code = `
-            self.Module = {
-              locateFile: function(path) {
-                return "${SF19_BASE}" + path;
-              }
-            };
+            self.Module = { locateFile: function(path) { return "${SF19_BASE}" + path; } };
             importScripts("${SF19_JS}");
           `;
-          const blob = new Blob([code], { type: 'application/javascript' });
-          const url = URL.createObjectURL(blob);
+          const url = URL.createObjectURL(new Blob([code], {type:'application/javascript'}));
           this.worker = new Worker(url);
           this.worker.onmessage = (e) => this.handleMessage(typeof e.data === 'string' ? e.data : '');
           this.worker.onerror = () => this.markFailed();
           this.worker.postMessage('uci');
-          // Timeout fallback if WASM fails to respond within 9 seconds
-          setTimeout(() => {
-            if (!this.ready && !this.failed) this.markFailed();
-          }, 9000);
-        } catch (err) {
-          this.markFailed();
-        }
+          setTimeout(() => { if(!this.ready && !this.failed) this.markFailed(); }, 12000);
+        } catch(err) { this.markFailed(); }
       },
       markFailed() {
-        this.failed = true;
-        this.ready = false;
-        if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
-        const stEl = document.getElementById('engine-backend-status');
-        if (stEl) stEl.textContent = 'Modo sin conexión — usando motor táctico local';
+        this.failed=true; this.ready=false;
+        if(this.worker){try{this.worker.terminate();}catch(e){}this.worker=null;}
+        const el=document.getElementById('engine-backend-status');
+        if(el)el.textContent='Modo sin conexión — usando motor táctico local';
         renderEngine(getCurrentBoardState());
       },
       handleMessage(line) {
-        if (!line) return;
-        if (line === 'uciok') {
-          this.worker.postMessage('isready');
-        } else if (line === 'readyok') {
-          this.ready = true;
-          const stEl = document.getElementById('engine-backend-status');
-          if (stEl) stEl.textContent = 'Stockfish 19 WASM (NNUE) listo en tu navegador';
-          renderEngine(getCurrentBoardState());
-        } else if (line.startsWith('info ') && line.includes(' pv ')) {
-          if (!this.currentState) return;
-          const depthM = line.match(/depth (\d+)/);
-          const nodesM = line.match(/nodes (\d+)/);
-          const timeM = line.match(/time (\d+)/);
-          const cpM = line.match(/score cp (-?\d+)/);
-          const mateM = line.match(/score mate (-?\d+)/);
-          const pvM = line.match(/ pv (.+)$/);
-          if (!pvM) return;
-
-          const st = this.currentState;
-          const sign = st.turn === 'w' ? 1 : -1;
-          let scoreCp = 0, mateIn = null;
-          if (mateM) {
-            mateIn = parseInt(mateM[1], 10) * sign;
-            scoreCp = mateIn > 0 ? 99999 : -99999;
-          } else if (cpM) {
-            scoreCp = parseInt(cpM[1], 10) * sign;
+        if(!line)return;
+        const req=this.pendingAnalysis;
+        if(req) {
+          if(req.waitingForStop && line.startsWith('bestmove ')) {
+            this.workerSearching=false;
+            req.waitingForStop=false;
+            this.startWorkerRequest(req);
+            return;
           }
-
-          const uciMoves = pvM[1].trim().split(/\s+/).slice(0, 8);
-          const pvSan = [];
-          let cur = st;
-          let firstMoveObj = null;
-          for (let i = 0; i < uciMoves.length; i++) {
-            const m = parseUCI(cur, uciMoves[i]);
-            if (!m) break;
-            if (i === 0) firstMoveObj = m;
-            pvSan.push(moveToSAN(cur, m, generateLegalMoves(cur)));
-            cur = applyMoveRaw(cur, m);
+          if(!req.waitingForStop && line.startsWith('info ') && line.includes(' pv ')) {
+            const dm=line.match(/\\bdepth (\\d+)/), nm=line.match(/\\bnodes (\\d+)/), tm=line.match(/\\btime (\\d+)/);
+            const mm=line.match(/\\bmultipv (\\d+)/), cp=line.match(/\\bscore cp (-?\\d+)/), mt=line.match(/\\bscore mate (-?\\d+)/), pv=line.match(/\\bpv (.+)$/);
+            if(pv) {
+              const index=mm?parseInt(mm[1],10):1;
+              const prev=req.variations[index];
+              const depth=dm?parseInt(dm[1],10):0;
+              if(!prev || depth>=prev.depth) req.variations[index]={
+                multipv:index,depth,nodes:nm?parseInt(nm[1],10):0,time_ms:tm?parseInt(tm[1],10):0,
+                score_cp:cp?parseInt(cp[1],10):null,mate_in:mt?parseInt(mt[1],10):null,
+                pv:pv[1].trim().split(/\\s+/)
+              };
+            }
+            return;
           }
-
-          updateEngineUI({
-            score: scoreCp,
-            mateIn,
-            bestMove: firstMoveObj,
-            bestSan: pvSan[0] || '—',
-            pv: pvSan,
-            depth: depthM ? parseInt(depthM[1], 10) : 0,
-            nodes: nodesM ? parseInt(nodesM[1], 10) : 0,
-            ms: timeM ? parseInt(timeM[1], 10) : 0
-          });
+          if(!req.waitingForStop && line.startsWith('bestmove ')) {
+            this.workerSearching=false;
+            const parts=line.split(/\\s+/), bestmove=parts[1]||null;
+            const variations=Object.values(req.variations).sort((a,b)=>a.multipv-b.multipv);
+            this.pendingAnalysis=null;
+            req.resolve({bestmove,variations,depth:variations[0]?.depth||req.depth,nodes:variations[0]?.nodes||0,time_ms:variations[0]?.time_ms||0});
+            this.drainAnalysisQueue();
+            return;
+          }
+          return;
         }
+        if(line==='uciok') this.worker.postMessage('isready');
+        else if(line==='readyok') {
+          this.ready=true;
+          const el=document.getElementById('engine-backend-status');
+          if(el)el.textContent='Stockfish 19 WASM (NNUE) listo en tu navegador';
+          renderEngine(getCurrentBoardState());
+        }
+      },
+      startWorkerRequest(req) {
+        this.pendingAnalysis=req;
+        this.worker.postMessage('setoption name MultiPV value '+req.multipv);
+        this.worker.postMessage('position fen '+toFEN(req.state));
+        this.worker.postMessage('go depth '+req.depth);
+        this.workerSearching=true;
+      },
+      drainAnalysisQueue() {
+        if(this.pendingAnalysis || !this.analysisQueue.length)return;
+        const next=this.analysisQueue.shift();
+        this.startWorkerRequest(next);
+      },
+      convertUciLine(state,uciMoves) {
+        const san=[];let cur=state,firstMove=null;
+        for(let i=0;i<uciMoves.length;i++){
+          const m=parseUCI(cur,uciMoves[i]);if(!m)break;
+          if(i===0)firstMove=m;
+          san.push(moveToSAN(cur,m,generateLegalMoves(cur)));
+          cur=applyMoveRaw(cur,m);
+        }
+        return {san,firstMove};
       },
       async initNative() {
-        if (this.nativeMode) return;
-        this.nativeMode = true;
-        if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
-        try {
-          const info = await window.pywebview.api.get_engine_info();
-          this.ready = !!(info && info.ready);
-          const stEl = document.getElementById('engine-backend-status');
-          if (stEl) stEl.textContent = this.ready ? `${info.engine_name || 'Stockfish 19'} Nativo (.exe) listo` : 'Carga un motor UCI (.exe) con el botón inferior';
+        if(this.nativeMode)return;
+        this.nativeMode=true;
+        if(this.worker){try{this.worker.terminate();}catch(e){}this.worker=null;}
+        try{
+          const info=await window.pywebview.api.get_engine_info();
+          this.ready=!!(info&&info.ready);
+          const el=document.getElementById('engine-backend-status');
+          if(el)el.textContent=this.ready?`${info.engine_name||'Stockfish'} Nativo (.exe) listo`:'Carga un motor UCI (.exe) con el botón inferior';
           renderEngine(getCurrentBoardState());
-        } catch (e) {
-          this.nativeMode = false;
-        }
+        }catch(e){this.nativeMode=false;}
       },
-      analyze(state, depth) {
-        if (this.nativeMode && window.pywebview && window.pywebview.api) {
-          const seq = ++this.nativeReqSeq;
-          this.currentState = state;
-          window.pywebview.api.analyze(toFEN(state), depth).then((res) => {
-            if (seq !== this.nativeReqSeq || !res || !res.bestmove) return;
-            const st = this.currentState;
-            const sign = st.turn === 'w' ? 1 : -1;
-            let scoreCp = 0, mateIn = null;
-            if (res.mate_in !== null && res.mate_in !== undefined) {
-              mateIn = res.mate_in * sign;
-              scoreCp = mateIn > 0 ? 99999 : -99999;
-            } else if (res.score_cp !== null && res.score_cp !== undefined) {
-              scoreCp = res.score_cp * sign;
-            }
-            const uciMoves = (res.pv || [res.bestmove]).slice(0, 8);
-            const pvSan = [];
-            let cur = st, firstMoveObj = null;
-            for (let i = 0; i < uciMoves.length; i++) {
-              const m = parseUCI(cur, uciMoves[i]);
-              if (!m) break;
-              if (i === 0) firstMoveObj = m;
-              pvSan.push(moveToSAN(cur, m, generateLegalMoves(cur)));
-              cur = applyMoveRaw(cur, m);
-            }
-            updateEngineUI({
-              score: scoreCp, mateIn, bestMove: firstMoveObj, bestSan: pvSan[0] || res.bestmove,
-              pv: pvSan, depth: res.depth || depth, nodes: res.nodes || 0, ms: res.time_ms || 0
-            });
-          }).catch(() => {});
+      async analyzePosition(state,depth=14,multipv=3) {
+        multipv=Math.max(1,Math.min(5,parseInt(multipv,10)||1));
+        depth=Math.max(4,Math.min(24,parseInt(depth,10)||14));
+        if(this.nativeMode && window.pywebview && window.pywebview.api) {
+          const res=await window.pywebview.api.analyze(toFEN(state),depth,multipv);
+          if(!res||res.error)throw new Error(res?.error||'Stockfish no devolvió resultados.');
+          const raw=(res.variations&&res.variations.length)?res.variations:[{
+            multipv:1,score_cp:res.score_cp,mate_in:res.mate_in,pv:res.pv||[res.bestmove],depth:res.depth,nodes:res.nodes,time_ms:res.time_ms
+          }];
+          const variations=raw.map(v=>({...v,...this.convertUciLine(state,v.pv||[])}));
+          return {bestmove:res.bestmove,variations,depth:res.depth,nodes:res.nodes,time_ms:res.time_ms};
+        }
+        if(!this.ready||!this.worker)throw new Error('Stockfish WASM todavía no está listo.');
+        return new Promise((resolve,reject)=>{
+          const req={state,depth,multipv,variations:{},resolve,reject,waitingForStop:false};
+          if(this.pendingAnalysis) this.analysisQueue.push(req);
+          else if(this.workerSearching){this.analysisQueue.push(req);this.worker.postMessage('stop');}
+          else this.startWorkerRequest(req);
+        }).then(result=>({
+          ...result,
+          variations:result.variations.map(v=>({...v,...this.convertUciLine(state,v.pv||[])}))
+        }));
+      },
+      analyze(state,depth) {
+        const key=toFEN(state);
+        if(this.activeAnalysisKey) {
+          if(this.activeAnalysisKey!==key)this.queuedLiveAnalysis={state,depth};
           return true;
         }
-        if (!this.ready || !this.worker) return false;
-        this.currentState = state;
-        this.worker.postMessage('stop');
-        this.worker.postMessage('position fen ' + toFEN(state));
-        this.worker.postMessage('go depth ' + depth);
+        this.activeAnalysisKey=key;
+        this.analyzePosition(state,depth,appState.engineMultiPV||1).then(result=>{
+          if(this.activeAnalysisKey!==key)return;
+          const vars=result.variations||[];
+          const first=vars[0]||{};
+          const sign=state.turn==='w'?1:-1;
+          const rawMate=first.mate_in;
+          const mateIn=rawMate===null||rawMate===undefined?null:rawMate*sign;
+          const score=(rawMate!==null&&rawMate!==undefined)?(mateIn>0?99999:-99999):(Number(first.score_cp)||0)*sign;
+          const displayVars=vars.map(v=>({...v,score_cp:v.score_cp===null||v.score_cp===undefined?null:v.score_cp*sign,mate_in:v.mate_in===null||v.mate_in===undefined?null:v.mate_in*sign}));
+          updateEngineUI({
+            score,mateIn,bestMove:first.firstMove,bestSan:first.san?.[0]||result.bestmove||'—',
+            pv:first.san||[],variations:displayVars,depth:result.depth||depth,nodes:result.nodes||0,ms:result.time_ms||0
+          });
+        }).catch(()=>{}).finally(()=>{
+          if(this.activeAnalysisKey===key)this.activeAnalysisKey=null;
+          const queued=this.queuedLiveAnalysis;
+          if(queued){this.queuedLiveAnalysis=null;this.analyze(queued.state,queued.depth);}
+        });
         return true;
       },
       stop() {
-        if (this.worker && this.ready) this.worker.postMessage('stop');
+        if(this.worker&&this.workerSearching)this.worker.postMessage('stop');
       }
     };
 
