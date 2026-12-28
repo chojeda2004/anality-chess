@@ -22,6 +22,7 @@ class EngineAPI:
         self.engine_name = "Stockfish 19"
         self.window = None
         self.loading = False
+        self.ready = False
         self.engine_error = ""
         self._autoload_default()
 
@@ -53,6 +54,7 @@ class EngineAPI:
             self.loading = False
 
     def _close_proc(self):
+        self.ready = False
         if self.proc:
             try:
                 self.proc.stdin.write("quit\n")
@@ -98,10 +100,17 @@ class EngineAPI:
                 self.proc.stdin.write("setoption name Hash value 32\n")
                 self.proc.stdin.write("isready\n")
                 self.proc.stdin.flush()
+                ready_signal = False
                 while True:
                     line = self.proc.stdout.readline()
-                    if not line or line.strip() == "readyok":
+                    if not line:
                         break
+                    if line.strip() == "readyok":
+                        ready_signal = True
+                        break
+                if not ready_signal:
+                    raise RuntimeError("Stockfish no respondió a la inicialización UCI.")
+                self.ready = True
                 self.engine_error = ""
                 return {"ok": True, "engine_name": self.engine_name, "path": exe_path}
             except Exception as exc:
@@ -110,7 +119,7 @@ class EngineAPI:
 
     def get_engine_info(self):
         return {
-            "ready": self.proc is not None and self.proc.poll() is None,
+            "ready": self.ready and self.proc is not None and self.proc.poll() is None,
             "engine_name": self.engine_name,
             "engine_path": self.engine_path or "",
             "loading": self.loading,
