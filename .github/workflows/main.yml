@@ -61,8 +61,28 @@ jobs:
           --add-binary "stockfish.exe;."
           app.py
 
+
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Crear instalador de Windows
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "No se encontró Inno Setup: $iscc" }
+          & $iscc "installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "La compilación del instalador falló." }
+
       - name: Subir ChessDB_Studio.exe como Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ChessDB_Studio-Windows-EXE
           path: ChessDB_Studio_Windows_Project/dist/ChessDB_Studio.exe
+
+      - name: Subir instalador ChessDB Studio
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessDB-Studio-Installer
+          path: ChessDB_Studio_Windows_Project/installer_output/ChessDB_Studio_Setup.exe
+          if-no-files-found: error
