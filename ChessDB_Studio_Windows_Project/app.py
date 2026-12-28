@@ -3,13 +3,35 @@ import re
 import sys
 import threading
 import subprocess
+import logging
 import webview
 
 
 def resource_path(rel_path: str) -> str:
-    """Resolve resource paths both in development and inside a PyInstaller --onefile bundle."""
+    """Resolve resources in development and inside the PyInstaller bundle."""
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(base, rel_path)
+
+
+def configure_app_logging():
+    try:
+        root = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        log_dir = os.path.join(root, "ChessDB Studio", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "app.log")
+        logging.basicConfig(
+            filename=log_path,
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(message)s",
+            encoding="utf-8",
+            force=True,
+        )
+        logging.info("ChessDB Studio starting")
+        return log_path
+    except Exception:
+        logging.basicConfig(level=logging.INFO, force=True)
+        logging.exception("Could not initialize file logging")
+        return "registro del sistema"
 
 
 class EngineAPI:
@@ -116,6 +138,13 @@ class EngineAPI:
             except Exception as exc:
                 self._close_proc()
                 return {"ok": False, "error": f"Error al iniciar el motor: {exc}"}
+
+    def report_frontend_error(self, message: str, source: str = "", line: int = 0, column: int = 0, stack: str = ""):
+        logging.error(
+            "Frontend error: %s | source=%s | line=%s | column=%s | stack=%s",
+            message, source, line, column, stack,
+        )
+        return {"ok": True}
 
     def get_engine_info(self):
         return {
@@ -258,6 +287,7 @@ _SINGLE_INSTANCE_HANDLE = None
 
 def main():
     global _SINGLE_INSTANCE_HANDLE
+    log_path = configure_app_logging()
 
     # Evita que dobles clics o accesos directos duplicados abran dos ventanas.
     if os.name == "nt":
@@ -288,7 +318,24 @@ def main():
     )
     api.window = window
     window.events.closed += api.shutdown
-    webview.start(debug=False)
+    try:
+        # Use the Chromium renderer required by the bundled local HTML interface.
+        webview.start(gui="edgechromium", debug=False)
+    except Exception as exc:
+        logging.exception("WebView2 initialization failed")
+        if os.name == "nt":
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    "ChessDB Studio no pudo iniciar Microsoft Edge WebView2.\n\n"
+                    f"Detalle: {exc}\n\nRegistro: {log_path}",
+                    "Error al iniciar ChessDB Studio",
+                    0x10,
+                )
+            except Exception:
+                pass
+        raise
 
 
 if __name__ == "__main__":
