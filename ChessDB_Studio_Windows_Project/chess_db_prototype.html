@@ -451,8 +451,12 @@
             </span>
             <button id="btn-review-game" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-500 text-white transition flex items-center gap-1">
               <i data-lucide="scan-search" class="w-3 h-3"></i>
-              <span>Auto-clasificar</span>
+              <span>Analizar con Stockfish</span>
             </button>
+          </div>
+          <div id="stockfish-review-progress" class="hidden rounded-lg bg-[#101014] border border-zinc-800 p-2 space-y-1.5">
+            <div class="flex items-center justify-between gap-2"><span id="stockfish-review-status" class="text-[10px] text-zinc-300">Preparando análisis...</span><span id="stockfish-review-percent" class="text-[10px] font-mono-code text-teal-300">0%</span></div>
+            <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div id="stockfish-review-progress-fill" class="h-full bg-gradient-to-r from-teal-500 to-amber-300 transition-all duration-200" style="width:0%"></div></div>
           </div>
           <div id="review-coach-card" class="hidden rounded-xl bg-[#16161c] border border-zinc-800 p-2.5 space-y-1">
             <div class="flex items-center justify-between gap-2">
@@ -1135,6 +1139,8 @@
       currentState: null,
       nativeMode: false,
       nativeReqSeq: 0,
+      reviewRequest: null,
+      reviewBusy: false,
       init() {
         if (window.pywebview && window.pywebview.api) {
           this.initNative();
@@ -1165,6 +1171,12 @@
         }
       },
       markFailed() {
+        if (this.reviewRequest) {
+          const request = this.reviewRequest;
+          this.reviewRequest = null;
+          clearTimeout(request.timer);
+          request.reject(new Error('Stockfish dejó de responder durante la revisión.'));
+        }
         this.failed = true;
         this.ready = false;
         if (this.worker) { try { this.worker.terminate(); } catch (e) {} this.worker = null; }
@@ -1175,7 +1187,29 @@
       handleMessage(line) {
         if (!line) return;
         if (line === 'uciok') {
+          this.worker.postMessage('setoption name UCI_ShowWDL value true');
           this.worker.postMessage('isready');
+        } else if (this.reviewRequest && line.startsWith('info ')) {
+          const request = this.reviewRequest;
+          const depthMatch = line.match(/\\bdepth (\\d+)/);
+          const cpMatch = line.match(/\\bscore cp (-?\\d+)/);
+          const mateMatch = line.match(/\\bscore mate (-?\\d+)/);
+          const wdlMatch = line.match(/\\bwdl (\\d+) (\\d+) (\\d+)/);
+          const depthValue = depthMatch ? parseInt(depthMatch[1], 10) : 0;
+          if (depthValue >= (request.latest.depth || 0)) {
+            request.latest.depth = depthValue;
+            if (cpMatch) { request.latest.score_cp = parseInt(cpMatch[1], 10); request.latest.mate_in = null; }
+            if (mateMatch) { request.latest.mate_in = parseInt(mateMatch[1], 10); request.latest.score_cp = null; }
+            if (wdlMatch) request.latest.wdl = wdlMatch.slice(1, 4).map(Number);
+          }
+          return;
+        } else if (this.reviewRequest && line.startsWith('bestmove ')) {
+          const request = this.reviewRequest;
+          this.reviewRequest = null;
+          clearTimeout(request.timer);
+          request.latest.bestmove = line.split(/\\s+/)[1] || null;
+          request.resolve(request.latest);
+          return;
         } else if (line === 'readyok') {
           this.ready = true;
           const stEl = document.getElementById('engine-backend-status');
@@ -1239,7 +1273,41 @@
           this.nativeMode = false;
         }
       },
+      analyzeForReview(state, depth = 14) {
+        if (this.reviewBusy) return Promise.reject(new Error('Ya hay una revisión de Stockfish en curso.'));
+        if (!this.ready) return Promise.reject(new Error('Stockfish 19 todavía no está listo. Espera a que termine de cargar y vuelve a intentarlo.'));
+        const reviewDepth = Math.max(10, Math.min(20, parseInt(depth, 10) || 14));
+        this.reviewBusy = true;
+        const run = async () => {
+          if (this.nativeMode && window.pywebview && window.pywebview.api) {
+            const result = await window.pywebview.api.analyze(toFEN(state), reviewDepth);
+            if (!result || result.error || !result.bestmove) throw new Error((result && result.error) || 'Stockfish no devolvió una jugada de análisis.');
+            return { depth: result.depth || reviewDepth, score_cp: result.score_cp, mate_in: result.mate_in, wdl: result.wdl || null, bestmove: result.bestmove, nodes: result.nodes || 0, time_ms: result.time_ms || 0 };
+          }
+          if (!this.worker) throw new Error('El motor Stockfish del navegador no está disponible.');
+          return await new Promise((resolve, reject) => {
+            const request = { resolve, reject, latest: { depth: 0, score_cp: null, mate_in: null, wdl: null, bestmove: null }, timer: null };
+            request.timer = setTimeout(() => {
+              if (this.reviewRequest !== request) return;
+              this.reviewRequest = null;
+              reject(new Error('Stockfish superó el tiempo de espera. Reduce la profundidad o vuelve a intentarlo.'));
+            }, 45000);
+            this.reviewRequest = request;
+            try {
+              this.worker.postMessage('stop');
+              this.worker.postMessage('position fen ' + toFEN(state));
+              this.worker.postMessage('go depth ' + reviewDepth);
+            } catch (error) {
+              this.reviewRequest = null;
+              clearTimeout(request.timer);
+              reject(error);
+            }
+          });
+        };
+        return run().finally(() => { this.reviewBusy = false; });
+      },
       analyze(state, depth) {
+        if (this.reviewBusy) return false;
         if (this.nativeMode && window.pywebview && window.pywebview.api) {
           const seq = ++this.nativeReqSeq;
           this.currentState = state;
@@ -2305,102 +2373,127 @@
       return null;
     }
 
-    function expectedPointsFromEval(scoreCp, color, game) {
-      const whiteElo = Number.parseInt(game.whiteElo, 10);
-      const blackElo = Number.parseInt(game.blackElo, 10);
-      const hasBothRatings = Number.isFinite(whiteElo) && whiteElo > 0 && Number.isFinite(blackElo) && blackElo > 0;
-      const ratingDiff = hasBothRatings ? (color === 'w' ? whiteElo - blackElo : blackElo - whiteElo) : 0;
-      const evalForPlayer = color === 'w' ? scoreCp : -scoreCp;
-      const equivalentElo = ratingDiff + (evalForPlayer * 1.65);
-      return 1 / (1 + Math.pow(10, -equivalentElo / 400));
+    function expectedPointsFromAnalysis(analysis) {
+      if (analysis && Array.isArray(analysis.wdl) && analysis.wdl.length === 3) {
+        const total = analysis.wdl.reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+        if (total > 0) return (Math.max(0, analysis.wdl[0]) + Math.max(0, analysis.wdl[1]) * 0.5) / total;
+      }
+      if (analysis && analysis.mate_in !== null && analysis.mate_in !== undefined) return Number(analysis.mate_in) > 0 ? 1 : 0;
+      const cp = Number(analysis && analysis.score_cp);
+      if (!Number.isFinite(cp)) return 0.5;
+      return 1 / (1 + Math.exp(-Math.max(-2000, Math.min(2000, cp)) / 380));
     }
 
-    function classifyGameMoves(game, showFeedback = false) {
+    function expectedPointsForColor(analysis, positionState, color) {
+      const sideToMoveExpected = expectedPointsFromAnalysis(analysis);
+      return positionState.turn === color ? sideToMoveExpected : 1 - sideToMoveExpected;
+    }
+
+    function getRatingAwareLossThresholds(game, color) {
+      const raw = color === 'w' ? game.whiteElo : game.blackElo;
+      const rating = Number.parseInt(raw, 10);
+      // Transparent tolerance heuristic: beginners receive slightly wider labels; stronger ratings are stricter.
+      const factor = Number.isFinite(rating) && rating > 0
+        ? Math.max(0.88, Math.min(1.18, 1.18 - ((rating - 800) * 0.00015)))
+        : 1;
+      return { excellent: 0.02 * factor, good: 0.05 * factor, inaccuracy: 0.10 * factor, mistake: 0.20 * factor };
+    }
+
+    async function classifyGameMoves(game, showFeedback = false, onProgress = null, depth = 14) {
       if (!game || !game.moves.length) return;
+      if (!sfController.ready) throw new Error('Stockfish 19 todavía está cargando. Espera a que aparezca como listo en la pestaña SF 19.');
       let st = parseFEN(game.startFen || START_FEN);
+      const firstAnalyzedPly = (!game.startFen || game.startFen === START_FEN) ? Math.min(6, game.moves.length) : 0;
+      const analysisMoves = Math.max(0, game.moves.length - firstAnalyzedPly);
+      const progressTotal = analysisMoves + (analysisMoves > 0 ? 1 : 0);
+      let progressDone = 0;
+      let beforeAnalysis = null;
+      const reportProgress = (message) => { if (typeof onProgress === 'function') onProgress({ current: progressDone, total: progressTotal, message }); };
+      game.report = null;
+      game.reportVersion = null;
+      reportProgress('Preparando posiciones...');
       for (let i = 0; i < game.moves.length; i++) {
         const m = game.moves[i];
         const nextSt = parseFEN(m.fenAfter);
         const moverColor = st.turn;
-        const beforeScore = evaluateBoard(st);
-        const afterScore = evaluateBoard(nextSt);
-        const evalCp = Math.round(afterScore);
-        m.evalCp = evalCp;
-
-        // 1. Checkmate overrides all
+        m.moverColor = moverColor;
         if (m.san.endsWith('#')) {
           m.badge = 'checkmate';
+          m.expectedPointsLost = 0;
           m.reviewText = `¡${m.san} es jaque mate! Fin de la partida.`;
           st = nextSt;
           continue;
         }
-        // 2. Book moves keep their opening label and do not add review loss.
-        if (i < 6 && (!game.startFen || game.startFen === START_FEN)) {
+        if (i < firstAnalyzedPly) {
           m.badge = 'book';
           m.expectedPointsLost = 0;
           m.cpl = 0;
-          m.reviewText = `${m.san} es movimiento de libro (teoría estándar de apertura).`;
+          m.reviewText = `${m.san} es movimiento de libro (tramo inicial de apertura).`;
           st = nextSt;
           continue;
         }
-
-        // 3. Compare the best line and the played line after the opponent's strongest reply.
-        const bestRes = searchLocalFallback(st, 2);
-        const playedRes = searchLocalFallback(nextSt, 1);
-        const bestScore = bestRes.score;
-        const playedScore = playedRes.score;
-        const bestExpected = expectedPointsFromEval(bestScore, moverColor, game);
-        const playedExpected = expectedPointsFromEval(playedScore, moverColor, game);
-        const beforeExpected = expectedPointsFromEval(beforeScore, moverColor, game);
+        if (!beforeAnalysis) {
+          reportProgress(`Stockfish analiza la posición inicial de ${m.san}...`);
+          beforeAnalysis = await sfController.analyzeForReview(st, depth);
+          progressDone++;
+          reportProgress(`Analizando ${i + 1}/${game.moves.length}: ${m.san}`);
+        }
+        const afterAnalysis = await sfController.analyzeForReview(nextSt, depth);
+        progressDone++;
+        reportProgress(`Analizando ${i + 1}/${game.moves.length}: ${m.san}`);
+        const bestExpected = expectedPointsForColor(beforeAnalysis, st, moverColor);
+        const playedExpected = expectedPointsForColor(afterAnalysis, nextSt, moverColor);
         const loss = Math.max(0, bestExpected - playedExpected);
         m.expectedPointsLost = Math.round(loss * 10000) / 10000;
-        m.expectedPointsBefore = Math.round(beforeExpected * 10000) / 10000;
+        m.expectedPointsBefore = Math.round(bestExpected * 10000) / 10000;
         m.bestExpectedPoints = Math.round(bestExpected * 10000) / 10000;
         m.playedExpectedPoints = Math.round(playedExpected * 10000) / 10000;
-        m.cpl = Math.max(0, Math.round(moverColor === 'w' ? bestScore - playedScore : playedScore - bestScore));
-        m.evalCp = Math.round(playedScore);
-
-        // Manual PGN annotations override the label, not the calculated loss.
+        const afterScore = Number(afterAnalysis.score_cp);
+        m.evalCp = Number.isFinite(afterScore) ? Math.round(afterScore * (nextSt.turn === 'w' ? 1 : -1)) : (afterAnalysis.mate_in ? (afterAnalysis.mate_in > 0 ? -99999 : 99999) : 0);
+        m.analysisDepth = afterAnalysis.depth || depth;
+        m.analysisWdl = Array.isArray(afterAnalysis.wdl) ? afterAnalysis.wdl.slice(0, 3) : null;
+        m.analysisBestMove = beforeAnalysis.bestmove || null;
+        m.analysisOpponentReply = afterAnalysis.bestmove || null;
         const explicit = nagToBadgeKey(m.nag);
         if (explicit) {
           m.badge = explicit;
           m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[explicit].desc}`;
         } else {
           const movingPiece = st.board[m.fromR][m.fromC];
-          const opponentReply = playedRes.bestMove;
+          const opponentReply = afterAnalysis.bestmove ? parseUCI(nextSt, afterAnalysis.bestmove) : null;
           const opponentCanTakeSacrificedPiece = !!(opponentReply && opponentReply.toR === m.toR && opponentReply.toC === m.toC && opponentReply.captured && movingPiece && movingPiece[0] === moverColor);
           const sacrificedValue = movingPiece ? (PIECE_VALUES[movingPiece[1]] || 0) : 0;
-          const isSoundSacrifice = opponentCanTakeSacrificedPiece && sacrificedValue >= PIECE_VALUES.B && loss <= 0.02 && playedExpected >= 0.45 && beforeExpected <= 0.85;
+          const thresholds = getRatingAwareLossThresholds(game, moverColor);
+          const isSoundSacrifice = opponentCanTakeSacrificedPiece && sacrificedValue >= PIECE_VALUES.B && loss <= thresholds.excellent && playedExpected >= 0.45 && bestExpected <= 0.85;
           const onlyLegalMove = generateLegalMoves(st).length === 1;
-          const comebackToEquality = beforeExpected < 0.35 && playedExpected >= 0.50 && loss <= 0.05;
-          const convertsToWinning = beforeExpected >= 0.35 && beforeExpected <= 0.60 && playedExpected >= 0.72 && loss <= 0.05;
-          const isGreat = (onlyLegalMove && loss <= 0.02) || comebackToEquality || convertsToWinning;
+          const comebackToEquality = bestExpected < 0.35 && playedExpected >= 0.50 && loss <= thresholds.good;
+          const convertsToWinning = bestExpected >= 0.35 && bestExpected <= 0.60 && playedExpected >= 0.72 && loss <= thresholds.good;
+          const isGreat = (onlyLegalMove && loss <= thresholds.excellent) || comebackToEquality || convertsToWinning;
           const previousMove = i > 0 ? game.moves[i - 1] : null;
           const opponentBlundered = !!(previousMove && (previousMove.expectedPointsLost >= 0.10 || previousMove.badge === 'blunder' || previousMove.badge === 'mistake'));
-          const isMiss = opponentBlundered && bestExpected >= 0.65 && playedExpected < 0.60 && loss >= 0.05;
-
+          const isMiss = opponentBlundered && bestExpected >= 0.65 && playedExpected < 0.60 && loss >= thresholds.good;
           if (isSoundSacrifice) {
             m.badge = 'brilliant';
-            m.reviewText = `${m.san} es brillante: sacrificio de pieza correcto y la posición se mantiene jugable. Pérdida estimada: ${loss.toFixed(3)} puntos.`;
+            m.reviewText = `${m.san} es brillante: sacrificio de pieza correcto, con compensación según Stockfish. Pérdida estimada: ${loss.toFixed(3)} puntos esperados.`;
           } else if (isGreat) {
             m.badge = 'great';
-            m.reviewText = `${m.san} es una jugada crítica: convierte la posición o encuentra la única continuación precisa.`;
+            m.reviewText = `${m.san} es una jugada crítica: mantiene o transforma decisivamente el resultado esperado.`;
           } else if (isMiss) {
             m.badge = 'miss';
             m.reviewText = `${m.san} omite una oportunidad importante que dejó el rival. La mejor continuación conservaba ${bestExpected.toFixed(2)} puntos esperados.`;
           } else if (loss < 0.005) {
             m.badge = 'best';
             m.reviewText = `${m.san} es la mejor jugada: pérdida estimada de ${loss.toFixed(3)} puntos esperados.`;
-          } else if (loss <= 0.02) {
+          } else if (loss <= thresholds.excellent) {
             m.badge = 'excellent';
             m.reviewText = `${m.san} es excelente: pérdida de ${loss.toFixed(3)} puntos esperados.`;
-          } else if (loss <= 0.05) {
+          } else if (loss <= thresholds.good) {
             m.badge = 'good';
             m.reviewText = `${m.san} es buena: pérdida de ${loss.toFixed(3)} puntos esperados.`;
-          } else if (loss <= 0.10) {
+          } else if (loss <= thresholds.inaccuracy) {
             m.badge = 'inaccuracy';
-            m.reviewText = `${m.san} es una imprecisión: pérdida de ${loss.toFixed(3)} puntos esperados; ${bestRes.bestSan || 'otra línea'} era más precisa.`;
-          } else if (loss <= 0.20) {
+            m.reviewText = `${m.san} es una imprecisión: pérdida de ${loss.toFixed(3)} puntos esperados.`;
+          } else if (loss <= thresholds.mistake) {
             m.badge = 'mistake';
             m.reviewText = `${m.san} es un error: pérdida de ${loss.toFixed(3)} puntos esperados.`;
           } else {
@@ -2408,8 +2501,10 @@
             m.reviewText = `${m.san} es un error grave: pérdida de ${loss.toFixed(3)} puntos esperados.`;
           }
         }
+        beforeAnalysis = afterAnalysis;
         st = nextSt;
       }
+      if (typeof onProgress === 'function') onProgress({ current: progressTotal, total: progressTotal, message: 'Finalizando informe...' });
       // Compute the local accuracy estimate from average expected-points loss + Phase Diagnostics
       const buildPlayerReport = (color) => {
         const pMoves = [];
@@ -2423,8 +2518,10 @@
           if (moveColor !== color) continue;
           const b = mv.badge || 'excellent';
           if (counts[b] !== undefined) counts[b]++;
-          expectedLossSum += Number.isFinite(mv.expectedPointsLost) ? mv.expectedPointsLost : 0;
-          pMoves.push(mv);
+          if (b !== 'book') {
+            expectedLossSum += Number.isFinite(mv.expectedPointsLost) ? mv.expectedPointsLost : 0;
+            pMoves.push(mv);
+          }
           if (b === 'blunder' || b === 'mistake' || b === 'inaccuracy' || b === 'miss') {
             const moveNum = Math.floor(i / 2) + 1;
             const label = `${moveNum}${isWhite ? '.' : '...'}${mv.san}`;
@@ -2474,7 +2571,7 @@
       };
 
       game.analyzed = true;
-      game.reportVersion = 'expected-points-v2';
+      game.reportVersion = 'stockfish-wdl-v3';
       game.analyzedAt = new Date().toLocaleDateString('es-ES');
       game.report = {
         w: buildPlayerReport('w'),
@@ -2555,6 +2652,7 @@
       activeTab: 'notation',
       engineOn: true,
       engineDepth: 14,
+      reviewBusy: false,
       lastEngineResult: null,
       autoplayTimer: null,
       openingAnimTimer: null,
@@ -3121,8 +3219,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        if ((!activeGame.report || activeGame.reportVersion !== 'expected-points-v2') && activeGame.moves.length > 0) classifyGameMoves(activeGame, false);
-        const rep = activeGame.report;
+        const rep = activeGame.reportVersion === 'stockfish-wdl-v3' ? activeGame.report : null;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
         if (rep && activeGame.moves.length > 0) {
@@ -3156,7 +3253,7 @@
           document.getElementById('acc-black-pct').textContent = '—%';
           document.getElementById('acc-black-bar').style.width = '0%';
           document.getElementById('advice-counts').innerHTML = '';
-          document.getElementById('advice-weakness').textContent = 'Juega o importa una partida y pulsa Auto-clasificar para obtener tu diagnóstico.';
+          document.getElementById('advice-weakness').textContent = 'Pulsa “Analizar con Stockfish” para calcular la clasificación con evaluaciones profundas y puntos esperados.';
           document.getElementById('advice-plan').textContent = 'Aquí aparecerán recomendaciones personalizadas según tus errores.';
         }
         document.getElementById('improvement-coach-details').classList.toggle('hidden', !appState.adviceOpen);
@@ -3961,7 +4058,44 @@
     document.getElementById('btn-animate-opening').addEventListener('click', startOpeningAnimation);
     document.getElementById('btn-practice-now').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
     document.getElementById('btn-start-practice-after-anim').addEventListener('click', () => loadLesson(appState.activeLessonId, 'practice', appState.activeVariantIdx));
-    document.getElementById('btn-review-game').addEventListener('click', () => classifyGameMoves(getActiveGame(), true));
+    document.getElementById('btn-review-game').addEventListener('click', async () => {
+      const game = getActiveGame();
+      if (!game || !game.moves.length) { showToast('La partida no contiene jugadas para analizar.'); return; }
+      if (appState.reviewBusy) return;
+      const button = document.getElementById('btn-review-game');
+      const label = button.querySelector('span');
+      const progress = document.getElementById('stockfish-review-progress');
+      const status = document.getElementById('stockfish-review-status');
+      const percent = document.getElementById('stockfish-review-percent');
+      const fill = document.getElementById('stockfish-review-progress-fill');
+      appState.reviewBusy = true;
+      button.disabled = true;
+      button.classList.add('opacity-60', 'cursor-wait');
+      if (label) label.textContent = 'Analizando...';
+      progress.classList.remove('hidden');
+      status.textContent = 'Preparando Stockfish 19...';
+      percent.textContent = '0%';
+      fill.style.width = '0%';
+      try {
+        await classifyGameMoves(game, false, (info) => {
+          const pct = info.total ? Math.min(100, Math.round((info.current / info.total) * 100)) : 100;
+          status.textContent = info.message || 'Analizando...';
+          percent.textContent = pct + '%';
+          fill.style.width = pct + '%';
+        }, 14);
+        renderAll();
+        showToast(`Revisión Stockfish completada: Blancas ${game.report.w.accuracy}% • Negras ${game.report.b.accuracy}%`);
+      } catch (error) {
+        showToast(error && error.message ? error.message : 'No se pudo completar el análisis Stockfish.');
+        renderAll();
+      } finally {
+        appState.reviewBusy = false;
+        button.disabled = false;
+        button.classList.remove('opacity-60', 'cursor-wait');
+        if (label) label.textContent = 'Analizar con Stockfish';
+        progress.classList.add('hidden');
+      }
+    });
 
     document.querySelectorAll('.nag-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -4030,7 +4164,6 @@
           if (customW) g.white = customW;
           if (customB) g.black = customB;
         }
-        classifyGameMoves(g, false);
       });
       appState.games = [...parsed, ...appState.games];
       appState.activeGameId = parsed[0].id;
@@ -4044,7 +4177,7 @@
       setAppMode('db');
       appState.adviceOpen = true;
       renderAll();
-      showToast(`${parsed.length} ${parsed.length === 1 ? 'partida importada y analizada' : 'partidas importadas y analizadas'}.`);
+      showToast(`${parsed.length} ${parsed.length === 1 ? 'partida importada' : 'partidas importadas'}. Pulsa Analizar con Stockfish para revisar las jugadas.`);
     });
 
     // Keyboard shortcuts
@@ -4139,7 +4272,7 @@
 
     window.addEventListener('load', () => {
       lucide.createIcons();
-      appState.games.forEach(g => { if (!g.report || g.reportVersion !== 'expected-points-v2') classifyGameMoves(g, false); });
+      appState.games.forEach(g => { if (g.reportVersion !== 'stockfish-wdl-v3') { g.reportVersion = null; } });
       appState.lessonMoves = buildLessonMoves(getActiveLesson());
       sfController.init();
       // Open directly in Academy Theory mode so the user sees Openings/Endings + Red/Black UI right away, while DB is 1 click away
