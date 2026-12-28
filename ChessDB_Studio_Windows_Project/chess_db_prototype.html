@@ -2210,6 +2210,22 @@
         desc: 'La mejor jugada posible en esta posición según el análisis.',
         svg: `<svg viewBox="0 0 24 24" fill="#ffffff"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9L12 2.5z"/></svg>`
       },
+      good: {
+        label: 'Buena',
+        short: '✓',
+        color: '#6ba3c8',
+        sqTint: 'rgba(107, 163, 200, 0.34)',
+        desc: 'Jugada correcta, aunque había una opción algo mejor.',
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>`
+      },
+      miss: {
+        label: 'Omisión',
+        short: '—',
+        color: '#9b86cc',
+        sqTint: 'rgba(155, 134, 204, 0.34)',
+        desc: 'No aprovechaste una oportunidad importante que dejó el rival.',
+        svg: `<svg viewBox="0 0 24 24" fill="none"><text x="12" y="17" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="17" fill="#ffffff">!</text></svg>`
+      },
       excellent: {
         label: 'Excelente',
         short: '👍',
@@ -2289,6 +2305,16 @@
       return null;
     }
 
+    function expectedPointsFromEval(scoreCp, color, game) {
+      const whiteElo = Number.parseInt(game.whiteElo, 10);
+      const blackElo = Number.parseInt(game.blackElo, 10);
+      const hasBothRatings = Number.isFinite(whiteElo) && whiteElo > 0 && Number.isFinite(blackElo) && blackElo > 0;
+      const ratingDiff = hasBothRatings ? (color === 'w' ? whiteElo - blackElo : blackElo - whiteElo) : 0;
+      const evalForPlayer = color === 'w' ? scoreCp : -scoreCp;
+      const equivalentElo = ratingDiff + (evalForPlayer * 1.65);
+      return 1 / (1 + Math.pow(10, -equivalentElo / 400));
+    }
+
     function classifyGameMoves(game, showFeedback = false) {
       if (!game || !game.moves.length) return;
       let st = parseFEN(game.startFen || START_FEN);
@@ -2308,60 +2334,96 @@
           st = nextSt;
           continue;
         }
-        // 2. Respect explicit manual badge/NAG if set
-        const explicit = nagToBadgeKey(m.nag);
-        if (explicit) {
-          m.badge = explicit;
-          m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[explicit].desc}`;
-          st = nextSt;
-          continue;
-        }
-        // 3. First 6 plies from standard start -> Book Move
+        // 2. Book moves keep their opening label and do not add review loss.
         if (i < 6 && (!game.startFen || game.startFen === START_FEN)) {
           m.badge = 'book';
+          m.expectedPointsLost = 0;
+          m.cpl = 0;
           m.reviewText = `${m.san} es movimiento de libro (teoría estándar de apertura).`;
           st = nextSt;
           continue;
         }
-        // 4. Evaluate tactical delta from mover's perspective
-        const bestRes = searchLocalFallback(st, 1);
+
+        // 3. Compare the best line and the played line after the opponent's strongest reply.
+        const bestRes = searchLocalFallback(st, 2);
+        const playedRes = searchLocalFallback(nextSt, 1);
         const bestScore = bestRes.score;
-        const loss = Math.max(0, moverColor === 'w' ? (bestScore - afterScore) : (afterScore - bestScore));
-        m.cpl = Math.round(loss);
-        if (loss <= 15) {
-          m.badge = 'best';
-          m.reviewText = `${m.san} es la mejor jugada de la posición.`;
-        } else if (loss <= 45) {
-          m.badge = 'excellent';
-          m.reviewText = `${m.san} es una jugada excelente que mantiene la armonía.`;
-        } else if (loss <= 100) {
-          m.badge = 'inaccuracy';
-          m.reviewText = `${m.san} es una imprecisión; ${bestRes.bestSan || 'otra línea'} era más precisa.`;
-        } else if (loss <= 220) {
-          m.badge = 'mistake';
-          m.reviewText = `${m.san} es un error que cede iniciativa (${bestRes.bestSan || 'otra opción'} era mejor).`;
+        const playedScore = playedRes.score;
+        const bestExpected = expectedPointsFromEval(bestScore, moverColor, game);
+        const playedExpected = expectedPointsFromEval(playedScore, moverColor, game);
+        const beforeExpected = expectedPointsFromEval(beforeScore, moverColor, game);
+        const loss = Math.max(0, bestExpected - playedExpected);
+        m.expectedPointsLost = Math.round(loss * 10000) / 10000;
+        m.expectedPointsBefore = Math.round(beforeExpected * 10000) / 10000;
+        m.bestExpectedPoints = Math.round(bestExpected * 10000) / 10000;
+        m.playedExpectedPoints = Math.round(playedExpected * 10000) / 10000;
+        m.cpl = Math.max(0, Math.round(moverColor === 'w' ? bestScore - playedScore : playedScore - bestScore));
+        m.evalCp = Math.round(playedScore);
+
+        // Manual PGN annotations override the label, not the calculated loss.
+        const explicit = nagToBadgeKey(m.nag);
+        if (explicit) {
+          m.badge = explicit;
+          m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[explicit].desc}`;
         } else {
-          m.badge = 'blunder';
-          m.reviewText = `${m.san} es un error grave que compromete la partida.`;
+          const movingPiece = st.board[m.fromR][m.fromC];
+          const opponentReply = playedRes.bestMove;
+          const opponentCanTakeSacrificedPiece = !!(opponentReply && opponentReply.toR === m.toR && opponentReply.toC === m.toC && opponentReply.captured && movingPiece && movingPiece[0] === moverColor);
+          const sacrificedValue = movingPiece ? (PIECE_VALUES[movingPiece[1]] || 0) : 0;
+          const isSoundSacrifice = opponentCanTakeSacrificedPiece && sacrificedValue >= PIECE_VALUES.B && loss <= 0.02 && playedExpected >= 0.45 && beforeExpected <= 0.85;
+          const onlyLegalMove = generateLegalMoves(st).length === 1;
+          const comebackToEquality = beforeExpected < 0.35 && playedExpected >= 0.50 && loss <= 0.05;
+          const convertsToWinning = beforeExpected >= 0.35 && beforeExpected <= 0.60 && playedExpected >= 0.72 && loss <= 0.05;
+          const isGreat = (onlyLegalMove && loss <= 0.02) || comebackToEquality || convertsToWinning;
+          const previousMove = i > 0 ? game.moves[i - 1] : null;
+          const opponentBlundered = !!(previousMove && (previousMove.expectedPointsLost >= 0.10 || previousMove.badge === 'blunder' || previousMove.badge === 'mistake'));
+          const isMiss = opponentBlundered && bestExpected >= 0.65 && playedExpected < 0.60 && loss >= 0.05;
+
+          if (isSoundSacrifice) {
+            m.badge = 'brilliant';
+            m.reviewText = `${m.san} es brillante: sacrificio de pieza correcto y la posición se mantiene jugable. Pérdida estimada: ${loss.toFixed(3)} puntos.`;
+          } else if (isGreat) {
+            m.badge = 'great';
+            m.reviewText = `${m.san} es una jugada crítica: convierte la posición o encuentra la única continuación precisa.`;
+          } else if (isMiss) {
+            m.badge = 'miss';
+            m.reviewText = `${m.san} omite una oportunidad importante que dejó el rival. La mejor continuación conservaba ${bestExpected.toFixed(2)} puntos esperados.`;
+          } else if (loss < 0.005) {
+            m.badge = 'best';
+            m.reviewText = `${m.san} es la mejor jugada: pérdida estimada de ${loss.toFixed(3)} puntos esperados.`;
+          } else if (loss <= 0.02) {
+            m.badge = 'excellent';
+            m.reviewText = `${m.san} es excelente: pérdida de ${loss.toFixed(3)} puntos esperados.`;
+          } else if (loss <= 0.05) {
+            m.badge = 'good';
+            m.reviewText = `${m.san} es buena: pérdida de ${loss.toFixed(3)} puntos esperados.`;
+          } else if (loss <= 0.10) {
+            m.badge = 'inaccuracy';
+            m.reviewText = `${m.san} es una imprecisión: pérdida de ${loss.toFixed(3)} puntos esperados; ${bestRes.bestSan || 'otra línea'} era más precisa.`;
+          } else if (loss <= 0.20) {
+            m.badge = 'mistake';
+            m.reviewText = `${m.san} es un error: pérdida de ${loss.toFixed(3)} puntos esperados.`;
+          } else {
+            m.badge = 'blunder';
+            m.reviewText = `${m.san} es un error grave: pérdida de ${loss.toFixed(3)} puntos esperados.`;
+          }
         }
-        st = nextSt;
-      }
+        st = nextSt;      }
       // Compute Accuracy % (Chess.com-style exponential curve on avg centipawn loss) + Phase Diagnostics
       const buildPlayerReport = (color) => {
         const pMoves = [];
-        let cplSum = 0;
-        const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, book: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
+        let expectedLossSum = 0;
+        const counts = { brilliant: 0, great: 0, best: 0, excellent: 0, good: 0, book: 0, miss: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
         const phaseErrs = { opening: [], middlegame: [], endgame: [] };
         for (let i = 0; i < game.moves.length; i++) {
-          const isWhite = i % 2 === 0;
-          if ((color === 'w') !== isWhite) continue;
           const mv = game.moves[i];
+          const moveColor = mv.moverColor || (i % 2 === 0 ? 'w' : 'b');
+          if (moveColor !== color) continue;
           const b = mv.badge || 'excellent';
           if (counts[b] !== undefined) counts[b]++;
-          const cpl = mv.cpl !== undefined ? mv.cpl : (b === 'blunder' ? 260 : b === 'mistake' ? 130 : b === 'inaccuracy' ? 60 : b === 'excellent' ? 15 : 0);
-          cplSum += cpl;
+          expectedLossSum += Number.isFinite(mv.expectedPointsLost) ? mv.expectedPointsLost : 0;
           pMoves.push(mv);
-          if (b === 'blunder' || b === 'mistake' || b === 'inaccuracy') {
+          if (b === 'blunder' || b === 'mistake' || b === 'inaccuracy' || b === 'miss') {
             const moveNum = Math.floor(i / 2) + 1;
             const label = `${moveNum}${isWhite ? '.' : '...'}${mv.san}`;
             if (moveNum <= 10) phaseErrs.opening.push({ label, b });
@@ -2369,9 +2431,9 @@
             else phaseErrs.endgame.push({ label, b });
           }
         }
-        const avgCpl = pMoves.length ? cplSum / pMoves.length : 0;
-        const rawAcc = pMoves.length ? (103.1668 * Math.exp(-0.04354 * (avgCpl / 3.2)) - 3.1669) : 100;
-        const accuracy = Math.max(12, Math.min(99.8, Math.round(rawAcc * 10) / 10));
+        const avgExpectedLoss = pMoves.length ? expectedLossSum / pMoves.length : 0;
+        // Transparent local estimate: retained expected points, not Chess.com's private CAPS2 percentage.
+        const accuracy = Math.max(0, Math.min(100, Math.round((1 - avgExpectedLoss) * 1000) / 10));
 
         // Build concrete Weakness + How to Improve plan
         let weakness = '';
@@ -2394,8 +2456,11 @@
           const ex = [...phaseErrs.opening, ...phaseErrs.middlegame, ...phaseErrs.endgame].filter(x => x.b === 'mistake').slice(0, 3).map(x => x.label).join(', ');
           weakness = `Hubo ${counts.mistake} ${counts.mistake === 1 ? 'error' : 'errores'} posicionales/tácticos (${ex}) que cedieron iniciativa.`;
           plan = 'Evita jugadas pasivas: compara siempre 2 candidatas con la barra de Stockfish 19 y verifica si puedes mejorar tu pieza menos activa.';
+        } else if (counts.miss > 0) {
+          weakness = `Dejaste pasar ${counts.miss} ${counts.miss === 1 ? 'oportunidad importante' : 'oportunidades importantes'} después de errores del rival.`;
+          plan = 'Cuando el rival cometa un error, busca primero jaques, capturas y amenazas forzadas antes de elegir una jugada tranquila.';
         } else if (counts.inaccuracy > 0) {
-          weakness = `Partida muy sólida (${accuracy}%), con solo ${counts.inaccuracy} ${counts.inaccuracy === 1 ? 'imprecisión menor' : 'imprecisiones menores'}.`;
+          weakness = `Partida muy sólida (${accuracy}%), con ${counts.inaccuracy} ${counts.inaccuracy === 1 ? 'imprecisión menor' : 'imprecisiones menores'}.`;
           plan = 'Para subir al siguiente nivel, revisa las imprecisiones con Stockfish 19 a profundidad 18 y estudia los planes típicos de tu apertura en la Academia.';
         } else {
           weakness = `¡Excelente partida (${accuracy}% de precisión)! Sin errores graves ni imprecisiones notables.`;
@@ -2407,6 +2472,7 @@
       };
 
       game.analyzed = true;
+      game.reportVersion = 'expected-points-v2';
       game.analyzedAt = new Date().toLocaleDateString('es-ES');
       game.report = {
         w: buildPlayerReport('w'),
@@ -3053,7 +3119,7 @@
       const accBox = document.getElementById('accuracy-report-box');
       if (!isAc && activeGame) {
         accBox.classList.remove('hidden');
-        if (!activeGame.report && activeGame.moves.length > 0) classifyGameMoves(activeGame, false);
+        if ((!activeGame.report || activeGame.reportVersion !== 'expected-points-v2') && activeGame.moves.length > 0) classifyGameMoves(activeGame, false);
         const rep = activeGame.report;
         document.getElementById('acc-white-name').textContent = activeGame.white || 'Blancas';
         document.getElementById('acc-black-name').textContent = activeGame.black || 'Negras';
@@ -3068,7 +3134,10 @@
             ['brilliant', sideRep.counts.brilliant],
             ['great', sideRep.counts.great],
             ['best', sideRep.counts.best],
+            ['excellent', sideRep.counts.excellent],
+            ['good', sideRep.counts.good],
             ['book', sideRep.counts.book],
+            ['miss', sideRep.counts.miss],
             ['inaccuracy', sideRep.counts.inaccuracy],
             ['mistake', sideRep.counts.mistake],
             ['blunder', sideRep.counts.blunder]
@@ -3723,6 +3792,8 @@
     function exportCurrentPGN() {
       const g = getActiveGame();
       let pgn = `[Event "${g.event}"]\n[Site "${g.site}"]\n[Date "${g.date}"]\n[White "${g.white}"]\n[Black "${g.black}"]\n[Result "${g.result}"]\n[ECO "${g.eco}"]\n`;
+      if (g.whiteElo) pgn += `[WhiteElo "${g.whiteElo}"]\n`;
+      if (g.blackElo) pgn += `[BlackElo "${g.blackElo}"]\n`;
       if (g.startFen && g.startFen !== START_FEN) pgn += `[FEN "${g.startFen}"]\n`;
       pgn += '\n';
       const parts = [];
@@ -4066,7 +4137,7 @@
 
     window.addEventListener('load', () => {
       lucide.createIcons();
-      appState.games.forEach(g => { if (!g.report) classifyGameMoves(g, false); });
+      appState.games.forEach(g => { if (!g.report || g.reportVersion !== 'expected-points-v2') classifyGameMoves(g, false); });
       appState.lessonMoves = buildLessonMoves(getActiveLesson());
       sfController.init();
       // Open directly in Academy Theory mode so the user sees Openings/Endings + Red/Black UI right away, while DB is 1 click away
