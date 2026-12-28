@@ -77,6 +77,7 @@ class EngineAPI:
                         break
                 self.proc.stdin.write("setoption name Threads value 2\n")
                 self.proc.stdin.write("setoption name Hash value 64\n")
+                self.proc.stdin.write("setoption name UCI_ShowWDL value true\n")
                 self.proc.stdin.write("isready\n")
                 self.proc.stdin.flush()
                 while True:
@@ -132,6 +133,7 @@ class EngineAPI:
                     "time_ms": 0,
                     "score_cp": None,
                     "mate_in": None,
+                    "wdl": None,
                     "pv": [],
                     "bestmove": None,
                     "engine_name": self.engine_name,
@@ -148,6 +150,7 @@ class EngineAPI:
                         tm = re.search(r"\btime (\d+)", line)
                         cp = re.search(r"\bscore cp (-?\d+)", line)
                         mt = re.search(r"\bscore mate (-?\d+)", line)
+                        wdl = re.search(r"\bwdl (\d+) (\d+) (\d+)", line)
                         pv = re.search(r"\bpv (.+)$", line)
                         if dm:
                             last_info["depth"] = int(dm.group(1))
@@ -161,6 +164,8 @@ class EngineAPI:
                         elif cp:
                             last_info["score_cp"] = int(cp.group(1))
                             last_info["mate_in"] = None
+                        if wdl:
+                            last_info["wdl"] = [int(wdl.group(1)), int(wdl.group(2)), int(wdl.group(3))]
                         if pv:
                             last_info["pv"] = pv.group(1).strip().split()
                     elif line.startswith("bestmove "):

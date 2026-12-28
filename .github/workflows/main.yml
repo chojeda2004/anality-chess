@@ -3,6 +3,8 @@ name: Build ChessDB Studio EXE (Windows + Stockfish 19)
 on:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
