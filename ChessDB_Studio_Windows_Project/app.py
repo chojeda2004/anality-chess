@@ -124,17 +124,17 @@ class EngineAPI:
                 multipv = max(1, min(5, int(multipv)))
 
                 # Detiene cualquier búsqueda anterior y espera a que el motor quede libre.
-                self.proc.stdin.write("stop\\n")
-                self.proc.stdin.write("isready\\n")
+                self.proc.stdin.write("stop\n")
+                self.proc.stdin.write("isready\n")
                 self.proc.stdin.flush()
                 while True:
                     line = self.proc.stdout.readline()
                     if not line or line.strip() == "readyok":
                         break
 
-                self.proc.stdin.write(f"setoption name MultiPV value {multipv}\\n")
-                self.proc.stdin.write(f"position fen {fen}\\n")
-                self.proc.stdin.write(f"go depth {depth}\\n")
+                self.proc.stdin.write(f"setoption name MultiPV value {multipv}\n")
+                self.proc.stdin.write(f"position fen {fen}\n")
+                self.proc.stdin.write(f"go depth {depth}\n")
                 self.proc.stdin.flush()
 
                 variations = {}
@@ -149,13 +149,13 @@ class EngineAPI:
                     line = line.strip()
 
                     if line.startswith("info ") and " pv " in line:
-                        dm = re.search(r"\\bdepth (\\d+)", line)
-                        nm = re.search(r"\\bnodes (\\d+)", line)
-                        tm = re.search(r"\\btime (\\d+)", line)
-                        mp = re.search(r"\\bmultipv (\\d+)", line)
-                        cp = re.search(r"\\bscore cp (-?\\d+)", line)
-                        mt = re.search(r"\\bscore mate (-?\\d+)", line)
-                        pv = re.search(r"\\bpv (.+)$", line)
+                        dm = re.search(r"\bdepth (\d+)", line)
+                        nm = re.search(r"\bnodes (\d+)", line)
+                        tm = re.search(r"\btime (\d+)", line)
+                        mp = re.search(r"\bmultipv (\d+)", line)
+                        cp = re.search(r"\bscore cp (-?\d+)", line)
+                        mt = re.search(r"\bscore mate (-?\d+)", line)
+                        pv = re.search(r"\bpv (.+)$", line)
 
                         if nm:
                             total_nodes = max(total_nodes, int(nm.group(1)))
@@ -189,7 +189,7 @@ class EngineAPI:
 
                 # Restablece el modo de una sola línea para consultas normales.
                 try:
-                    self.proc.stdin.write("setoption name MultiPV value 1\\n")
+                    self.proc.stdin.write("setoption name MultiPV value 1\n")
                     self.proc.stdin.flush()
                 except Exception:
                     pass
