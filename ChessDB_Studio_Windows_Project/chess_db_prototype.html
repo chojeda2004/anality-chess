@@ -2320,6 +2320,234 @@
       return null;
     }
 
+
+    // =========================================================================
+    // STOCKFISH GAME REVIEW — REAL POSITION-BY-POSITION ANALYSIS
+    // =========================================================================
+    const REVIEW_BOOK_LINES = [
+      ['d4','d5','Bf4','Nf6','e3','e6','Nf3'],
+      ['e4','c6','d4','d5','Nc3','dxe4','Nxe4'],
+      ['e4','e5','Nf3','Nc6','Bc4','Bc5'],
+      ['e4','e5','Nf3','Nc6','Bb5','a6','Ba4','Nf6'],
+      ['e4','c5','Nf3','d6','d4','cxd4','Nxd4'],
+      ['d4','d5','c4','e6','Nc3','Nf6']
+    ];
+    const REVIEW_PIECE_VALUE = { P:1, N:3.2, B:3.3, R:5, Q:9, K:0 };
+
+    function reviewScoreCp(item) {
+      if (!item) return 0;
+      if (item.mate_in !== null && item.mate_in !== undefined) {
+        const mate = Number(item.mate_in);
+        return mate > 0 ? 12000 - Math.min(1000, Math.abs(mate) * 25) : -12000 + Math.min(1000, Math.abs(mate) * 25);
+      }
+      return Number(item.score_cp) || 0;
+    }
+
+    function expectedPointsFromCp(cp) {
+      const safe = Math.max(-2400, Math.min(2400, cp));
+      return 1 / (1 + Math.exp(-safe / 400));
+    }
+
+    function materialForColor(state, color) {
+      let total = 0;
+      for (let r=0; r<8; r++) for (let c=0; c<8; c++) {
+        const piece = state.board[r][c];
+        if (piece && piece[0] === color) total += REVIEW_PIECE_VALUE[piece[1]] || 0;
+      }
+      return total;
+    }
+
+    function matchesOpeningBook(game, moveIndex) {
+      const sequence = game.moves.slice(0, moveIndex + 1).map(m => (m.san || '').replace(/[+#?!]+$/,''));
+      return REVIEW_BOOK_LINES.some(line => sequence.length <= line.length && sequence.every((san, i) => san === line[i]));
+    }
+
+    function setReviewProgress(done, total, label) {
+      const wrap = document.getElementById('review-progress-wrap');
+      const pct = total ? Math.round(done / total * 100) : 0;
+      wrap.classList.remove('hidden');
+      document.getElementById('review-progress-label').textContent = label;
+      document.getElementById('review-progress-pct').textContent = pct + '%';
+      document.getElementById('review-progress-bar').style.width = pct + '%';
+    }
+
+    function finishReviewProgress() {
+      document.getElementById('review-progress-wrap').classList.add('hidden');
+      document.getElementById('review-progress-bar').style.width = '0%';
+    }
+
+    function buildStockfishReport(game, color) {
+      const selected = game.moves.filter((move, index) => (color === 'w') === (index % 2 === 0));
+      const counts = { brilliant:0, great:0, best:0, excellent:0, good:0, book:0, inaccuracy:0, mistake:0, blunder:0, missedWin:0 };
+      const phaseErrors = { opening:[], middlegame:[], endgame:[] };
+      let cplSum = 0;
+      for (let i=0; i<game.moves.length; i++) {
+        if ((color === 'w') !== (i % 2 === 0)) continue;
+        const move = game.moves[i];
+        const badge = move.badge || 'good';
+        if (counts[badge] !== undefined) counts[badge]++;
+        cplSum += Math.max(0, Number(move.cpl) || 0);
+        if (['inaccuracy','mistake','blunder','missedWin'].includes(badge)) {
+          const fullMove = Math.floor(i / 2) + 1;
+          const phase = fullMove <= 10 ? 'opening' : fullMove <= 25 ? 'middlegame' : 'endgame';
+          phaseErrors[phase].push({ fullMove, san:move.san, badge });
+        }
+      }
+      const averageCpl = selected.length ? cplSum / selected.length : 0;
+      const rawAccuracy = selected.length ? 103.1668 * Math.exp(-0.04354 * (averageCpl / 3.2)) - 3.1669 : 100;
+      const accuracy = Math.max(0, Math.min(100, Math.round(rawAccuracy * 10) / 10));
+      const phaseCounts = Object.entries(phaseErrors).map(([phase, moves]) => ({phase,count:moves.length})).sort((a,b)=>b.count-a.count);
+      const worstPhase = phaseCounts[0].phase;
+      const errors = Object.values(phaseErrors).flat();
+      const phaseName = worstPhase === 'opening' ? 'la apertura' : worstPhase === 'middlegame' ? 'el medio juego' : 'el final';
+      const examples = errors.slice(0,4).map(m => m.fullMove + '.' + m.san).join(', ');
+      const weakness = errors.length
+        ? 'La mayor concentración de errores está en ' + phaseName + (examples ? ': ' + examples : '') + '.'
+        : 'No se detectaron errores graves ni imprecisiones importantes en las jugadas analizadas.';
+      let plan = 'Mantén el hábito de revisar tus partidas y practica finales técnicos y planes típicos de tus aperturas.';
+      if (counts.blunder) plan = 'Antes de mover, comprueba jaques, capturas, amenazas y piezas indefensas. Repite las posiciones marcadas como error grave.';
+      else if (counts.mistake) plan = 'Compara al menos dos jugadas candidatas y calcula la respuesta más fuerte del rival. Trabaja el cálculo de variantes forzadas.';
+      else if (counts.inaccuracy || counts.missedWin) plan = 'Entrena la detección de oportunidades: busca jaques, capturas, amenazas y mejoras de piezas. Repite las posiciones donde perdiste expectativa de puntos.';
+      return {
+        accuracy, counts, weakness, plan,
+        recLessonId: worstPhase === 'endgame' ? 'end_lucena' : 'op_london',
+        recCat: worstPhase === 'endgame' ? 'endgames' : 'openings',
+        averageCpl: Math.round(averageCpl * 10) / 10
+      };
+    }
+
+    async function analyzeGameWithStockfish(game, showFeedback = true) {
+      if (!game || !game.moves || !game.moves.length) {
+        showToast('Importa o juega una partida antes de analizar.');
+        return;
+      }
+      if (!sfController.ready) {
+        showToast('Stockfish todavía no está listo. Espera a que se inicialice o carga un motor UCI.');
+        return;
+      }
+      if (appState.isReviewing) {
+        showToast('Ya hay una revisión en curso.');
+        return;
+      }
+
+      const button = document.getElementById('btn-review-game');
+      const oldButtonHtml = button.innerHTML;
+      const depth = Math.max(10, Math.min(18, appState.engineDepth));
+      const multipv = Math.max(2, Math.min(3, appState.engineMultiPV || 3));
+      const originalGameId = game.id;
+      appState.isReviewing = true;
+      button.disabled = true;
+      button.classList.add('opacity-60');
+      button.innerHTML = '<i data-lucide="loader-circle" class="w-3 h-3 animate-spin"></i><span>Analizando…</span>';
+      lucide.createIcons({nodes:[button]});
+
+      const states = [parseFEN(game.startFen || START_FEN)];
+      for (const move of game.moves) states.push(parseFEN(move.fenAfter));
+      const positionResults = new Array(states.length);
+
+      try {
+        sfController.stop();
+        for (let i=0; i<states.length; i++) {
+          setReviewProgress(i, states.length, 'Stockfish analiza posición ' + (i+1) + ' de ' + states.length + ' · profundidad ' + depth);
+          positionResults[i] = await sfController.analyzePosition(states[i], depth, multipv);
+          setReviewProgress(i+1, states.length, 'Analizadas ' + (i+1) + ' de ' + states.length + ' posiciones');
+        }
+
+        if (!appState.games.some(g => g.id === originalGameId)) throw new Error('La partida ya no está en la base de datos.');
+        for (let i=0; i<game.moves.length; i++) {
+          const move = game.moves[i];
+          const before = states[i], after = states[i+1];
+          const mover = before.turn;
+          const beforeResult = positionResults[i];
+          const afterResult = positionResults[i+1];
+          const candidates = beforeResult.variations || [];
+          const best = candidates[0] || beforeResult;
+          const second = candidates[1] || null;
+          const bestCp = reviewScoreCp(best);
+          const playedCp = -reviewScoreCp((afterResult.variations || [])[0] || afterResult);
+          const cpLoss = Math.max(0, bestCp - playedCp);
+          const bestExpectation = expectedPointsFromCp(bestCp);
+          const playedExpectation = expectedPointsFromCp(playedCp);
+          const expectedLoss = Math.max(0, bestExpectation - playedExpectation);
+          const uniqueBest = second ? bestCp - reviewScoreCp(second) >= 90 : false;
+
+          const movingPiece = before.board[move.fromR][move.fromC];
+          const pieceValue = movingPiece ? (REVIEW_PIECE_VALUE[movingPiece[1]] || 0) : 0;
+          const opponent = mover === 'w' ? 'b' : 'w';
+          const attackedLandingSquare = !!(after.board[move.toR][move.toC] && isSquareAttacked(after.board, move.toR, move.toC, opponent));
+          const opponentReplyUci = ((afterResult.variations || [])[0]?.pv || [afterResult.bestmove || ''])[0];
+          const opponentReply = parseUCI(after, opponentReplyUci || '');
+          const recapturedOnDestination = !!(opponentReply && opponentReply.toR === move.toR && opponentReply.toC === move.toC && opponentReply.captured);
+          const sacrifice = pieceValue >= 3 && attackedLandingSquare && recapturedOnDestination && expectedLoss <= 0.035;
+          const previousMove = i > 0 ? game.moves[i-1] : null;
+          const missedWin = !!(previousMove && ['inaccuracy','mistake','blunder'].includes(previousMove.badge) && bestCp >= 80 && expectedLoss >= 0.035);
+
+          let badge = 'good';
+          let reason = 'Jugada sólida.';
+          if (move.san.endsWith('#')) {
+            badge = 'checkmate'; reason = 'La jugada da jaque mate.';
+          } else if (move.badgeManual === true && move.badge && MOVE_BADGES[move.badge]) {
+            badge = move.badge; reason = 'Anotación manual conservada.';
+          } else if (matchesOpeningBook(game, i)) {
+            badge = 'book'; reason = 'La secuencia coincide con una línea de apertura de la biblioteca local.';
+          } else if (sacrifice) {
+            badge = 'brilliant'; reason = 'Sacrificio táctico justificado: la evaluación posterior mantiene la posición.';
+          } else if (missedWin) {
+            badge = 'missedWin'; reason = 'No se aprovechó por completo la oportunidad que dejó el rival.';
+          } else if (expectedLoss <= 0.005) {
+            badge = uniqueBest ? 'great' : 'best';
+            reason = uniqueBest ? 'Encuentra una continuación prácticamente única.' : 'Coincide con la mejor continuación del motor.';
+          } else if (expectedLoss <= 0.02) {
+            badge = 'excellent'; reason = 'Conserva casi toda la expectativa de puntos.';
+          } else if (expectedLoss <= 0.05) {
+            badge = 'good'; reason = 'Jugada sólida, aunque existía una alternativa más precisa.';
+          } else if (expectedLoss <= 0.10) {
+            badge = 'inaccuracy'; reason = 'Cede una pequeña parte de la expectativa de puntos.';
+          } else if (expectedLoss <= 0.20) {
+            badge = 'mistake'; reason = 'Cede una cantidad importante de expectativa de puntos.';
+          } else {
+            badge = 'blunder'; reason = 'Provoca una pérdida severa de expectativa o permite una táctica.';
+          }
+
+          move.badge = badge;
+          move.nag = badge === 'brilliant' ? '!!' : badge === 'great' ? '!' : badge === 'best' ? '★' : badge === 'inaccuracy' ? '?!' : badge === 'mistake' ? '?' : badge === 'blunder' ? '??' : '';
+          move.cpl = Math.round(cpLoss);
+          move.epLoss = expectedLoss;
+          move.evalCp = Math.round(playedCp);
+          move.bestEvalCp = Math.round(bestCp);
+          move.bestSan = (best.san || [])[0] || best.pv?.[0] || '';
+          move.analysisDepth = depth;
+          move.analysisSource = 'Stockfish';
+          move.variations = candidates.map(v => ({
+            san:v.san || [], score_cp:v.score_cp, mate_in:v.mate_in
+          }));
+          move.reviewText = move.san + ': ' + reason + (move.bestSan && move.bestSan !== move.san ? ' Mejor alternativa: ' + move.bestSan + '.' : '');
+        }
+
+        game.analyzed = true;
+        game.analysisSource = 'Stockfish';
+        game.analyzedAt = new Date().toLocaleDateString('es-PE');
+        game.report = {
+          w: buildStockfishReport(game, 'w'),
+          b: buildStockfishReport(game, 'b')
+        };
+        game.report.method = 'Pérdida media de centipeones convertida a precisión estimada';
+        saveGamesToStorage();
+        if (showFeedback) showToast('Análisis Stockfish completo · Blancas ' + game.report.w.accuracy + '% · Negras ' + game.report.b.accuracy + '%');
+      } catch (error) {
+        console.error(error);
+        showToast('No se pudo completar el análisis Stockfish: ' + (error.message || 'error desconocido'));
+      } finally {
+        appState.isReviewing = false;
+        finishReviewProgress();
+        button.disabled = false;
+        button.classList.remove('opacity-60');
+        button.innerHTML = oldButtonHtml;
+        lucide.createIcons({nodes:[button]});
+        renderAll();
+      }
+    }
+
     function classifyGameMoves(game, showFeedback = false) {
       if (!game || !game.moves.length) return;
       let st = parseFEN(game.startFen || START_FEN);
