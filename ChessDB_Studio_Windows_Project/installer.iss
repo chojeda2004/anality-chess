@@ -1,5 +1,5 @@
 #define AppName "ChessDB Studio"
-#define AppVersion "1.1.0"
+#define AppVersion "1.2.0"
 #define AppPublisher "ChessDB Studio"
 #define AppExeName "ChessDB_Studio.exe"
 
@@ -28,6 +28,7 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Gr
 
 [Files]
 Source: "dist\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "MicrosoftEdgeWebView2Setup.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
@@ -35,3 +36,43 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Iniciar ChessDB Studio"; Flags: nowait postinstall skipifsilent
+
+
+[Code]
+const
+  WebView2ClientKey = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function IsWebView2RuntimeInstalled: Boolean;
+var
+  Version: string;
+begin
+  Result :=
+    (RegQueryStringValue(HKLM32, WebView2ClientKey, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0')) or
+    (RegQueryStringValue(HKCU, WebView2ClientKey, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
+begin
+  Result := '';
+  if not IsWebView2RuntimeInstalled then
+  begin
+    try
+      ExtractTemporaryFile('MicrosoftEdgeWebView2Setup.exe');
+    except
+      Result := 'No se pudo extraer el instalador de Microsoft WebView2.';
+      exit;
+    end;
+
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2Setup.exe'),
+      '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    begin
+      Result := 'No se pudo iniciar la instalación de Microsoft WebView2. Comprueba tu conexión a Internet e inténtalo nuevamente.';
+      exit;
+    end;
+
+    if (ExitCode <> 0) or (not IsWebView2RuntimeInstalled) then
+      Result := 'Microsoft WebView2 no se pudo instalar. ChessDB Studio necesita este componente para mostrar su interfaz. Comprueba tu conexión a Internet e inténtalo nuevamente.';
+  end;
+end;
