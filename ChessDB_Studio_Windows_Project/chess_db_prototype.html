@@ -2408,8 +2408,9 @@
             m.reviewText = `${m.san} es un error grave: pérdida de ${loss.toFixed(3)} puntos esperados.`;
           }
         }
-        st = nextSt;      }
-      // Compute Accuracy % (Chess.com-style exponential curve on avg centipawn loss) + Phase Diagnostics
+        st = nextSt;
+      }
+      // Compute the local accuracy estimate from average expected-points loss + Phase Diagnostics
       const buildPlayerReport = (color) => {
         const pMoves = [];
         let expectedLossSum = 0;
@@ -2418,6 +2419,7 @@
         for (let i = 0; i < game.moves.length; i++) {
           const mv = game.moves[i];
           const moveColor = mv.moverColor || (i % 2 === 0 ? 'w' : 'b');
+          const isWhite = moveColor === 'w';
           if (moveColor !== color) continue;
           const b = mv.badge || 'excellent';
           if (counts[b] !== undefined) counts[b]++;
@@ -2922,7 +2924,7 @@
         return '<div class="board-player-main">' +
           '<span class="board-player-piece ' + (isWhite ? 'white' : 'black') + '" aria-hidden="true">' + (isWhite ? '♔' : '♚') + '</span>' +
           '<span class="board-player-copy"><span class="board-player-name">' + escapeHtml(playerName(color)) + '</span>' +
-          '<span class="board-player-meta">' + (isWhite ? 'BLANCAS' : 'NEGRAS') + ' · ' + escapeHtml(playerElo(color)) + '</span></span></div>' +
+          '<span class="board-player-meta">' + (isWhite ? 'BLANCAS' : 'NEGRAS') + (playerElo(color) ? ' · ' + escapeHtml(playerElo(color)) : '') + '</span></span></div>' +
           '<span class="board-player-turn">' + (active ? '● MUEVE' : '') + '</span>';
       };
       const topColor = appState.flipped ? 'w' : 'b';
