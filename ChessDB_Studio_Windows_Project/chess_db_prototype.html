@@ -191,10 +191,31 @@
       filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.65));
       will-change: left, top;
     }
-    .drag-ghost .piece-svg {
-      width: 100%;
-      height: 100%;
-    }
+    .drag-ghost .piece-svg { width: 100%; height: 100%; }
+    .board-player-strip { width:calc(100% - 2.25rem); min-height:42px; margin-left:2.25rem; padding:7px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px; border:1px solid rgba(127,29,29,.58); border-radius:10px; background:linear-gradient(105deg,rgba(24,24,29,.98),rgba(12,12,16,.98)); box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 5px 16px rgba(0,0,0,.22); }
+    .board-player-main { display:flex; align-items:center; gap:9px; min-width:0; }
+    .board-player-piece { width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; flex:0 0 auto; font-family:'Segoe UI Symbol',serif; font-size:25px; line-height:1; }
+    .board-player-piece.white { color:#fff; background:linear-gradient(145deg,#f1f1ee,#aaa9a4); text-shadow:0 1px 2px #555; }
+    .board-player-piece.black { color:#f8f8f8; background:linear-gradient(145deg,#33343b,#111116); text-shadow:0 2px 3px #000; border:1px solid #55565e; }
+    .board-player-copy { display:flex; flex-direction:column; min-width:0; gap:1px; }
+    .board-player-name { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#f4f4f5; font-size:11px; line-height:1.2; font-weight:800; }
+    .board-player-meta { color:#a1a1aa; font-size:9px; line-height:1.2; font-weight:700; letter-spacing:.07em; }
+    .board-player-turn { flex:0 0 auto; color:#a1a1aa; font-size:9px; font-weight:800; letter-spacing:.08em; }
+    .board-player-strip.is-active { border-color:rgba(20,184,166,.58); box-shadow:inset 0 0 0 1px rgba(20,184,166,.08),0 0 18px rgba(20,184,166,.08); }
+    .board-player-strip.is-active .board-player-turn { color:#5eead4; }
+    #brilliant-fx-layer { position:absolute; inset:0; z-index:30; overflow:hidden; pointer-events:none; }
+    .brilliant-flash { position:absolute; inset:0; background:radial-gradient(circle at var(--focus-x) var(--focus-y),rgba(45,212,191,.44),rgba(15,118,110,.12) 34%,transparent 72%); animation:brilliantFlash 1.55s ease-out forwards; }
+    .brilliant-aura { position:absolute; left:var(--focus-x); top:var(--focus-y); width:68%; aspect-ratio:1; border-radius:50%; transform:translate(-50%,-50%) scale(.18); background:radial-gradient(circle,rgba(255,246,190,.58) 0%,rgba(45,212,191,.30) 24%,rgba(20,184,166,.12) 48%,transparent 70%); filter:blur(7px); animation:brilliantAura 1.65s cubic-bezier(.16,.78,.28,1) forwards; }
+    .brilliant-shockwave { position:absolute; left:var(--focus-x); top:var(--focus-y); width:15%; aspect-ratio:1; border:2px solid rgba(255,230,145,.95); border-radius:50%; transform:translate(-50%,-50%) scale(.2); box-shadow:0 0 14px rgba(255,215,105,.95),inset 0 0 12px rgba(45,212,191,.6); animation:brilliantShockwave 1.25s ease-out forwards; }
+    .brilliant-particle { position:absolute; left:var(--focus-x); top:var(--focus-y); width:5px; height:5px; border-radius:50%; background:var(--particle-color); box-shadow:0 0 8px 2px var(--particle-color),0 0 18px rgba(255,221,130,.55); opacity:0; animation:brilliantParticle 1.45s cubic-bezier(.12,.72,.2,1) var(--delay) forwards; }
+    .brilliant-title { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) scale(.55); white-space:nowrap; color:#fff8d8; font-size:clamp(17px,3.4vw,32px); line-height:1; font-weight:900; letter-spacing:.16em; text-shadow:0 0 5px #fff,0 0 14px #facc15,0 0 28px #14b8a6,0 3px 18px #000; opacity:0; animation:brilliantTitle 1.7s cubic-bezier(.18,.8,.24,1) forwards; }
+    .brilliant-title span { color:#5eead4; letter-spacing:.04em; }
+    @keyframes brilliantFlash { 0%{opacity:0} 18%{opacity:1} 100%{opacity:0} }
+    @keyframes brilliantAura { 0%{opacity:0;transform:translate(-50%,-50%) scale(.18)} 24%{opacity:1} 100%{opacity:0;transform:translate(-50%,-50%) scale(1.5)} }
+    @keyframes brilliantShockwave { 0%{opacity:1;transform:translate(-50%,-50%) scale(.2)} 100%{opacity:0;transform:translate(-50%,-50%) scale(6.5)} }
+    @keyframes brilliantParticle { 0%{opacity:0;transform:translate(-50%,-50%) scale(.2)} 15%{opacity:1} 100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(0)} }
+    @keyframes brilliantTitle { 0%{opacity:0;transform:translate(-50%,-50%) scale(.55)} 18%{opacity:1;transform:translate(-50%,-50%) scale(1.08)} 38%{transform:translate(-50%,-50%) scale(1)} 82%{opacity:1} 100%{opacity:0;transform:translate(-50%,-58%) scale(.96)} }
+    @media (prefers-reduced-motion:reduce) { .brilliant-flash,.brilliant-aura,.brilliant-shockwave,.brilliant-particle,.brilliant-title { animation-duration:.01ms !important; } }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#070709] text-white">
@@ -340,7 +361,9 @@
 
       <!-- Board + Eval Bar Wrapper -->
       <div class="bg-[#101014] border border-red-900/40 rounded-xl p-3 flex flex-col items-center">
-        <div class="w-full max-w-[520px] flex items-stretch gap-2.5">
+        <div class="w-full max-w-[520px] flex flex-col gap-2">
+          <div id="board-player-top" class="board-player-strip" aria-live="polite"></div>
+          <div class="w-full flex items-stretch gap-2.5">
           <!-- Evaluation Bar -->
           <div class="w-6 sm:w-7 rounded-md overflow-hidden bg-zinc-950 border border-red-900/60 flex flex-col relative shrink-0" title="Evaluación Stockfish 19">
             <div id="eval-black" class="bg-[#09090b] transition-all duration-300 w-full" style="height: 50%;"></div>
@@ -354,7 +377,10 @@
             <!-- SVG Arrow Overlay for Best Move / Lesson Hint -->
             <div id="piece-anim-layer"></div>
             <svg id="board-arrows" viewBox="0 0 800 800" class="absolute inset-0 w-full h-full pointer-events-none z-20"></svg>
+            <div id="brilliant-fx-layer" aria-hidden="true"></div>
           </div>
+          </div>
+          <div id="board-player-bottom" class="board-player-strip" aria-live="polite"></div>
         </div>
 
         <!-- Playback & Board Controls -->
@@ -2033,7 +2059,7 @@
             const san = moveToSAN(state, m, generateLegalMoves(state));
             const nextState = applyMoveRaw(state, m);
             moves.push({
-              san, fromR: m.fromR, fromC: m.fromC, toR: m.toR, toC: m.toC,
+              san, moverColor: state.turn, fromR: m.fromR, fromC: m.fromC, toR: m.toR, toC: m.toC,
               promo: m.promo || null, captured: m.captured || null, isEP: !!m.isEP, isCastle: m.isCastle || null,
               fenAfter: toFEN(nextState), comment: '', nag
             });
@@ -2043,6 +2069,7 @@
         games.push({
           id: 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           white: headers.White || 'Blancas', black: headers.Black || 'Negras',
+          whiteElo: headers.WhiteElo || headers.WhiteRating || '', blackElo: headers.BlackElo || headers.BlackRating || '',
           event: headers.Event || 'Partida importada', site: headers.Site || '—',
           date: headers.Date || '2026', eco: headers.ECO || '—',
           opening: headers.Opening || 'Apertura personalizada', result: headers.Result || '*',
@@ -2806,6 +2833,64 @@
       }
     }
 
+    function renderBoardPlayers(state) {
+      const topEl = document.getElementById('board-player-top');
+      const bottomEl = document.getElementById('board-player-bottom');
+      if (!topEl || !bottomEl) return;
+      const isAcademy = appState.appMode === 'academy';
+      const game = getActiveGame();
+      const lesson = isAcademy ? getActiveLesson() : null;
+      const playerName = (color) => {
+        if (isAcademy) return (lesson.playerColor === color ? 'Tú' : 'Rival') + ' · ' + (color === 'w' ? 'Blancas' : 'Negras');
+        return color === 'w' ? (game.white || 'Blancas') : (game.black || 'Negras');
+      };
+      const playerElo = (color) => {
+        if (isAcademy) return '';
+        const raw = color === 'w' ? game.whiteElo : game.blackElo;
+        const rating = Number.parseInt(raw, 10);
+        return Number.isFinite(rating) && rating > 0 ? rating + ' ELO' : 'RATING —';
+      };
+      const playerCard = (color) => {
+        const isWhite = color === 'w';
+        const active = state && state.turn === color;
+        return '<div class="board-player-main">' +
+          '<span class="board-player-piece ' + (isWhite ? 'white' : 'black') + '" aria-hidden="true">' + (isWhite ? '♔' : '♚') + '</span>' +
+          '<span class="board-player-copy"><span class="board-player-name">' + escapeHtml(playerName(color)) + '</span>' +
+          '<span class="board-player-meta">' + (isWhite ? 'BLANCAS' : 'NEGRAS') + ' · ' + escapeHtml(playerElo(color)) + '</span></span></div>' +
+          '<span class="board-player-turn">' + (active ? '● MUEVE' : '') + '</span>';
+      };
+      const topColor = appState.flipped ? 'w' : 'b';
+      const bottomColor = appState.flipped ? 'b' : 'w';
+      topEl.innerHTML = playerCard(topColor);
+      bottomEl.innerHTML = playerCard(bottomColor);
+      topEl.classList.toggle('is-active', !!state && state.turn === topColor);
+      bottomEl.classList.toggle('is-active', !!state && state.turn === bottomColor);
+    }
+
+    function triggerBrilliantCelebration(moveObj) {
+      const layer = document.getElementById('brilliant-fx-layer');
+      if (!layer || !moveObj) return;
+      if (layer._brilliantTimer) clearTimeout(layer._brilliantTimer);
+      const visualRow = appState.flipped ? 7 - moveObj.toR : moveObj.toR;
+      const visualCol = appState.flipped ? 7 - moveObj.toC : moveObj.toC;
+      const focusX = ((visualCol + 0.5) / 8) * 100;
+      const focusY = ((visualRow + 0.5) / 8) * 100;
+      const particles = Array.from({ length: 24 }, (_, index) => {
+        const angle = (Math.PI * 2 * index) / 24;
+        const radius = 54 + (index % 4) * 17;
+        const dx = Math.round(Math.cos(angle) * radius);
+        const dy = Math.round(Math.sin(angle) * radius);
+        const color = index % 3 === 0 ? '#fff1a8' : (index % 3 === 1 ? '#5eead4' : '#facc15');
+        const delay = (index % 6) * 24;
+        return '<span class="brilliant-particle" style="--focus-x:' + focusX + '%;--focus-y:' + focusY + '%;--dx:' + dx + 'px;--dy:' + dy + 'px;--delay:' + delay + 'ms;--particle-color:' + color + ';"></span>';
+      }).join('');
+      layer.innerHTML = '<div class="brilliant-flash" style="--focus-x:' + focusX + '%;--focus-y:' + focusY + '%"></div>' +
+        '<div class="brilliant-aura" style="--focus-x:' + focusX + '%;--focus-y:' + focusY + '%"></div>' +
+        '<div class="brilliant-shockwave" style="--focus-x:' + focusX + '%;--focus-y:' + focusY + '%"></div>' +
+        particles + '<div class="brilliant-title">BRILLANTE <span>!!</span></div>';
+      layer._brilliantTimer = setTimeout(() => { layer.innerHTML = ''; layer._brilliantTimer = null; }, 1900);
+    }
+
     function renderBoard(state) {
       const boardEl = document.getElementById('chessboard');
       const isAc = appState.appMode === 'academy';
@@ -2896,6 +2981,15 @@
         }
       }
       boardEl.innerHTML = html;
+      renderBoardPlayers(state);
+      const isBrilliantMove = !isAc && lastMove && (lastMove.badge === 'brilliant' || nagToBadgeKey(lastMove.nag) === 'brilliant');
+      const brilliantKey = isBrilliantMove ? (activeGame.id + ':' + appState.ply + ':' + lastMove.san) : '';
+      if (brilliantKey && appState.lastBrilliantCelebrationKey !== brilliantKey) {
+        appState.lastBrilliantCelebrationKey = brilliantKey;
+        triggerBrilliantCelebration(lastMove);
+      } else if (!brilliantKey) {
+        appState.lastBrilliantCelebrationKey = '';
+      }
 
       boardEl.querySelectorAll('.square').forEach(sq => {
         const r = parseInt(sq.dataset.r, 10);
@@ -3525,7 +3619,7 @@
       } else {
         game.moves = game.moves.slice(0, appState.ply);
         game.moves.push({
-          san, fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC,
+          san, moverColor: state.turn, fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC,
           promo: move.promo || null, captured: move.captured || null, isEP: !!move.isEP, isCastle: move.isCastle || null,
           fenAfter: toFEN(nextState), comment: '', nag: ''
         });
@@ -3773,7 +3867,7 @@
     document.getElementById('btn-new-game').addEventListener('click', () => {
       setAppMode('db');
       const newGame = {
-        id: 'g_' + Date.now(), white: 'Blancas', black: 'Negras', event: 'Nueva partida',
+        id: 'g_' + Date.now(), white: 'Blancas', black: 'Negras', whiteElo: '', blackElo: '', event: 'Nueva partida',
         site: 'Local', date: '2026', eco: '—', opening: 'Partida en análisis', result: '*', startFen: START_FEN, moves: []
       };
       appState.games.unshift(newGame);
