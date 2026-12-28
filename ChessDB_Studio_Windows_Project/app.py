@@ -21,6 +21,8 @@ class EngineAPI:
         self.engine_path = None
         self.engine_name = "Stockfish 19"
         self.window = None
+        self.loading = False
+        self.engine_error = ""
         self._autoload_default()
 
     def _autoload_default(self):
@@ -30,8 +32,25 @@ class EngineAPI:
         ]
         for path in candidates:
             if os.path.isfile(path):
-                self.load_engine(path)
-                break
+                self.loading = True
+                threading.Thread(
+                    target=self._load_default_engine,
+                    args=(path,),
+                    name="ChessDB-Stockfish-Loader",
+                    daemon=True,
+                ).start()
+                return
+        self.engine_error = "No se encontró stockfish.exe integrado."
+
+    def _load_default_engine(self, path: str):
+        try:
+            result = self.load_engine(path)
+            if not result.get("ok"):
+                self.engine_error = result.get("error", "No se pudo iniciar Stockfish.")
+        except Exception as exc:
+            self.engine_error = f"No se pudo iniciar Stockfish: {exc}"
+        finally:
+            self.loading = False
 
     def _close_proc(self):
         if self.proc:
@@ -75,14 +94,15 @@ class EngineAPI:
                         self.engine_name = line[len("id name "):].strip()
                     elif line == "uciok":
                         break
-                self.proc.stdin.write("setoption name Threads value 2\n")
-                self.proc.stdin.write("setoption name Hash value 64\n")
+                self.proc.stdin.write("setoption name Threads value 1\n")
+                self.proc.stdin.write("setoption name Hash value 32\n")
                 self.proc.stdin.write("isready\n")
                 self.proc.stdin.flush()
                 while True:
                     line = self.proc.stdout.readline()
                     if not line or line.strip() == "readyok":
                         break
+                self.engine_error = ""
                 return {"ok": True, "engine_name": self.engine_name, "path": exe_path}
             except Exception as exc:
                 self._close_proc()
@@ -93,6 +113,8 @@ class EngineAPI:
             "ready": self.proc is not None and self.proc.poll() is None,
             "engine_name": self.engine_name,
             "engine_path": self.engine_path or "",
+            "loading": self.loading,
+            "error": self.engine_error,
         }
 
     def pick_and_load_engine(self):
@@ -222,7 +244,28 @@ class EngineAPI:
             self._close_proc()
 
 
+_SINGLE_INSTANCE_HANDLE = None
+
+
 def main():
+    global _SINGLE_INSTANCE_HANDLE
+
+    # Evita que dobles clics o accesos directos duplicados abran dos ventanas.
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            mutex = kernel32.CreateMutexW(None, False, "Local\\ChessDBStudio_Stockfish19_SingleInstance")
+            if mutex and ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+                kernel32.CloseHandle(mutex)
+                return
+            _SINGLE_INSTANCE_HANDLE = mutex
+        except Exception:
+            # No bloquea la apertura si Windows no permite crear el mutex.
+            pass
+
     api = EngineAPI()
     html_file = resource_path("chess_db_prototype.html")
     window = webview.create_window(
