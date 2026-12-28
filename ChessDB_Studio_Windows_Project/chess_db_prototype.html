@@ -2434,9 +2434,8 @@
       if (!game || !game.moves.length) return;
       if (!sfController.ready) throw new Error('Stockfish 19 todavía está cargando. Espera a que aparezca como listo en la pestaña SF 19.');
       let st = parseFEN(game.startFen || START_FEN);
-      const firstAnalyzedPly = (!game.startFen || game.startFen === START_FEN) ? Math.min(6, game.moves.length) : 0;
-      const analysisMoves = Math.max(0, game.moves.length - firstAnalyzedPly);
-      const progressTotal = analysisMoves + (analysisMoves > 0 ? 1 : 0);
+      const analysisMoves = game.moves.length;
+      const progressTotal = analysisMoves > 0 ? analysisMoves + 1 : 0;
       let progressDone = 0;
       let beforeAnalysis = null;
       const reportProgress = (message) => { if (typeof onProgress === 'function') onProgress({ current: progressDone, total: progressTotal, message }); };
@@ -2452,20 +2451,6 @@
           m.badge = 'checkmate';
           m.expectedPointsLost = 0;
           m.reviewText = `¡${m.san} es jaque mate! Fin de la partida.`;
-          st = nextSt;
-          continue;
-        }
-        if (i < firstAnalyzedPly) {
-          const openingAnnotation = nagToBadgeKey(m.nag);
-          if (openingAnnotation) {
-            m.badge = openingAnnotation;
-            m.reviewText = m.comment || `${m.san} — ${MOVE_BADGES[openingAnnotation].desc}`;
-          } else {
-            m.badge = 'book';
-            m.reviewText = `${m.san} es movimiento de libro (tramo inicial de apertura).`;
-          }
-          m.expectedPointsLost = 0;
-          m.cpl = 0;
           st = nextSt;
           continue;
         }
