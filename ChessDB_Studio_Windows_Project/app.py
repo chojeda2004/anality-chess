@@ -108,70 +108,107 @@ class EngineAPI:
         chosen = result[0] if isinstance(result, (list, tuple)) else result
         return self.load_engine(chosen)
 
-    def analyze(self, fen: str, depth: int = 14):
+    def analyze(self, fen: str, depth: int = 14, multipv: int = 1):
+        """
+        Analiza una posición UCI. Devuelve la línea principal y hasta 5 variantes.
+        Las puntuaciones UCI se conservan desde la perspectiva del jugador al turno.
+        """
         with self.lock:
             if not self.proc or self.proc.poll() is not None:
                 return {"error": "Motor no cargado."}
             try:
+                if not isinstance(fen, str) or len(fen.split()) != 6:
+                    return {"error": "FEN no válida."}
+
                 depth = max(4, min(24, int(depth)))
-                self.proc.stdin.write("stop\n")
-                self.proc.stdin.write("isready\n")
+                multipv = max(1, min(5, int(multipv)))
+
+                # Detiene cualquier búsqueda anterior y espera a que el motor quede libre.
+                self.proc.stdin.write("stop\\n")
+                self.proc.stdin.write("isready\\n")
                 self.proc.stdin.flush()
                 while True:
                     line = self.proc.stdout.readline()
                     if not line or line.strip() == "readyok":
                         break
 
-                self.proc.stdin.write(f"position fen {fen}\n")
-                self.proc.stdin.write(f"go depth {depth}\n")
+                self.proc.stdin.write(f"setoption name MultiPV value {multipv}\\n")
+                self.proc.stdin.write(f"position fen {fen}\\n")
+                self.proc.stdin.write(f"go depth {depth}\\n")
                 self.proc.stdin.flush()
 
-                last_info = {
-                    "depth": 0,
-                    "nodes": 0,
-                    "time_ms": 0,
-                    "score_cp": None,
-                    "mate_in": None,
-                    "pv": [],
-                    "bestmove": None,
-                    "engine_name": self.engine_name,
-                }
+                variations = {}
+                bestmove = None
+                total_nodes = 0
+                total_time = 0
 
                 while True:
                     line = self.proc.stdout.readline()
                     if not line:
                         break
                     line = line.strip()
+
                     if line.startswith("info ") and " pv " in line:
-                        dm = re.search(r"\bdepth (\d+)", line)
-                        nm = re.search(r"\bnodes (\d+)", line)
-                        tm = re.search(r"\btime (\d+)", line)
-                        cp = re.search(r"\bscore cp (-?\d+)", line)
-                        mt = re.search(r"\bscore mate (-?\d+)", line)
-                        pv = re.search(r"\bpv (.+)$", line)
-                        if dm:
-                            last_info["depth"] = int(dm.group(1))
+                        dm = re.search(r"\\bdepth (\\d+)", line)
+                        nm = re.search(r"\\bnodes (\\d+)", line)
+                        tm = re.search(r"\\btime (\\d+)", line)
+                        mp = re.search(r"\\bmultipv (\\d+)", line)
+                        cp = re.search(r"\\bscore cp (-?\\d+)", line)
+                        mt = re.search(r"\\bscore mate (-?\\d+)", line)
+                        pv = re.search(r"\\bpv (.+)$", line)
+
                         if nm:
-                            last_info["nodes"] = int(nm.group(1))
+                            total_nodes = max(total_nodes, int(nm.group(1)))
                         if tm:
-                            last_info["time_ms"] = int(tm.group(1))
-                        if mt:
-                            last_info["mate_in"] = int(mt.group(1))
-                            last_info["score_cp"] = None
-                        elif cp:
-                            last_info["score_cp"] = int(cp.group(1))
-                            last_info["mate_in"] = None
-                        if pv:
-                            last_info["pv"] = pv.group(1).strip().split()
+                            total_time = max(total_time, int(tm.group(1)))
+                        if not pv:
+                            continue
+
+                        index = int(mp.group(1)) if mp else 1
+                        current = variations.get(index, {"depth": 0})
+                        line_depth = int(dm.group(1)) if dm else 0
+                        # Sólo se conserva la información de mayor profundidad para cada PV.
+                        if line_depth < current.get("depth", 0):
+                            continue
+
+                        item = {
+                            "multipv": index,
+                            "depth": line_depth,
+                            "nodes": int(nm.group(1)) if nm else 0,
+                            "time_ms": int(tm.group(1)) if tm else 0,
+                            "score_cp": int(cp.group(1)) if cp else None,
+                            "mate_in": int(mt.group(1)) if mt else None,
+                            "pv": pv.group(1).strip().split(),
+                        }
+                        variations[index] = item
+
                     elif line.startswith("bestmove "):
                         parts = line.split()
-                        last_info["bestmove"] = parts[1] if len(parts) > 1 else None
+                        bestmove = parts[1] if len(parts) > 1 else None
                         break
 
-                return last_info
+                # Restablece el modo de una sola línea para consultas normales.
+                try:
+                    self.proc.stdin.write("setoption name MultiPV value 1\\n")
+                    self.proc.stdin.flush()
+                except Exception:
+                    pass
+
+                ordered = [variations[k] for k in sorted(variations)]
+                primary = variations.get(1, {})
+                return {
+                    "depth": primary.get("depth", depth),
+                    "nodes": total_nodes,
+                    "time_ms": total_time,
+                    "score_cp": primary.get("score_cp"),
+                    "mate_in": primary.get("mate_in"),
+                    "pv": primary.get("pv", []),
+                    "bestmove": bestmove or (primary.get("pv") or [None])[0],
+                    "variations": ordered,
+                    "engine_name": self.engine_name,
+                }
             except Exception as exc:
                 return {"error": str(exc)}
-
     def stop_analysis(self):
         if self.proc and self.proc.poll() is None:
             try:
