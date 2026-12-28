@@ -1357,6 +1357,9 @@
       },
       stop() {
         if(this.worker&&this.workerSearching)this.worker.postMessage('stop');
+        if(this.nativeMode&&window.pywebview&&window.pywebview.api) {
+          window.pywebview.api.stop_analysis().catch(()=>{});
+        }
       }
     };
 
