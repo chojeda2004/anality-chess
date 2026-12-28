@@ -1324,7 +1324,6 @@
             }, 90000);
             this.reviewRequest = request;
             try {
-              this.worker.postMessage('stop');
               this.worker.postMessage('position fen ' + toFEN(state));
               this.workerSearchActive = true;
               this.worker.postMessage('go depth ' + reviewDepth);
