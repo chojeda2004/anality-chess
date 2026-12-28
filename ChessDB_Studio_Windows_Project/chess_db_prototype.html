@@ -2454,8 +2454,13 @@
         m.expectedPointsBefore = Math.round(bestExpected * 10000) / 10000;
         m.bestExpectedPoints = Math.round(bestExpected * 10000) / 10000;
         m.playedExpectedPoints = Math.round(playedExpected * 10000) / 10000;
-        const afterScore = Number(afterAnalysis.score_cp);
-        m.evalCp = Number.isFinite(afterScore) ? Math.round(afterScore * (nextSt.turn === 'w' ? 1 : -1)) : (afterAnalysis.mate_in ? (afterAnalysis.mate_in > 0 ? -99999 : 99999) : 0);
+        const afterScore = afterAnalysis.score_cp;
+        const scoreIsFinite = afterScore !== null && afterScore !== undefined && Number.isFinite(Number(afterScore));
+        const whitePerspectiveSign = nextSt.turn === 'w' ? 1 : -1;
+        const mateScoreFromSideToMove = Number(afterAnalysis.mate_in) > 0 ? 99999 : -99999;
+        m.evalCp = scoreIsFinite
+          ? Math.round(Number(afterScore) * whitePerspectiveSign)
+          : (afterAnalysis.mate_in !== null && afterAnalysis.mate_in !== undefined ? mateScoreFromSideToMove * whitePerspectiveSign : 0);
         m.analysisDepth = afterAnalysis.depth || depth;
         m.analysisWdl = Array.isArray(afterAnalysis.wdl) ? afterAnalysis.wdl.slice(0, 3) : null;
         m.analysisBestMove = beforeAnalysis.bestmove || null;
